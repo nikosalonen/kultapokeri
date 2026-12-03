@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="fi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1">
+  <title>Kultapokeri</title>
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #050506;
+      overflow: hidden;
+    }
+    body {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #loadingCanvas {
+      width: min(100vw, calc(100vh * 800 / 700));
+      height: auto;
+      aspect-ratio: 800 / 700;
+    }
+    /* The game canvas fills the page. The game window is resizable, so LÖVE
+       follows the canvas size and the game scales the machine itself. */
+    #canvas {
+      display: none;
+      width: 100vw;
+      height: 100vh;
+      outline: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="loadingCanvas" width="800" height="700" oncontextmenu="event.preventDefault()"></canvas>
+  <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+
+  <script>
+    var loadingContext = document.getElementById("loadingCanvas").getContext("2d");
+    function drawLoadingText(text) {
+      var canvas = loadingContext.canvas;
+      loadingContext.fillStyle = "#0000a0";
+      loadingContext.fillRect(0, 0, canvas.width, canvas.height);
+      loadingContext.textAlign = "center";
+      loadingContext.font = "bold 48px monospace";
+      loadingContext.fillStyle = "#ffff55";
+      loadingContext.fillText("KULTAPOKERI", canvas.width / 2, canvas.height / 2 - 30);
+      loadingContext.font = "24px monospace";
+      loadingContext.fillStyle = "#ffffff";
+      loadingContext.fillText(text, canvas.width / 2, canvas.height / 2 + 30);
+    }
+
+    window.onload = function () { window.focus(); };
+    window.onclick = function () { window.focus(); };
+
+    // Keep Space, Tab and the arrow keys for the game instead of the page.
+    window.addEventListener("keydown", function (e) {
+      if ([9, 32, 37, 38, 39, 40].indexOf(e.keyCode) > -1) e.preventDefault();
+    }, false);
+
+    var Module = {
+      arguments: ["./game.love"],
+      INITIAL_MEMORY: 16777216,
+      printErr: console.error.bind(console),
+      canvas: (function () {
+        var canvas = document.getElementById("canvas");
+        canvas.addEventListener("webglcontextlost", function (e) {
+          alert("Grafiikka katosi. Lataa sivu uudelleen.");
+          e.preventDefault();
+        }, false);
+        return canvas;
+      })(),
+      setStatus: function (text) {
+        if (text) {
+          drawLoadingText(text);
+        } else if (Module.remainingDependencies === 0) {
+          document.getElementById("loadingCanvas").style.display = "none";
+          document.getElementById("canvas").style.display = "block";
+          // Tell LÖVE the canvas size once it is visible.
+          setTimeout(function () { window.dispatchEvent(new Event("resize")); }, 50);
+        }
+      },
+      totalDependencies: 0,
+      remainingDependencies: 0,
+      monitorRunDependencies: function (left) {
+        this.remainingDependencies = left;
+        this.totalDependencies = Math.max(this.totalDependencies, left);
+        Module.setStatus(left
+          ? "LADATAAN... " + (this.totalDependencies - left) + "/" + this.totalDependencies
+          : "");
+      }
+    };
+    Module.setStatus("LADATAAN...");
+    window.onerror = function () {
+      Module.setStatus("VIRHE - KATSO SELAIMEN KONSOLI");
+      Module.setStatus = function (text) {
+        if (text) Module.printErr("[post-exception status] " + text);
+      };
+    };
+
+    var applicationLoad = function () {
+      Love(Module);
+    };
+  </script>
+  <script src="game.js"></script>
+  <script async src="love.js" onload="applicationLoad(this)"></script>
+</body>
+</html>
