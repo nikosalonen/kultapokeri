@@ -1,14 +1,12 @@
 -- The machine's screen and button panel: drawing, animations and input.
--- Draws into a 400x350 virtual canvas: the CRT screen is the top 300 px,
--- the physical button panel is the bottom 50 px.
+-- Positions come from src/layout.lua: the CRT screen is the top part of the
+-- virtual canvas (L.screenH px) and the physical button panel is below it.
 
 local poker = require("src.poker")
 local Sprites = require("src.sprites")
 
 local UI = {}
 UI.__index = UI
-
-UI.W, UI.H, UI.SCREEN_H = 400, 350, 300
 
 local C = {
     screen = { 0.00, 0.00, 0.62 },
@@ -31,17 +29,8 @@ local BUTTON = {
     yellow = { 1.00, 0.85, 0.15 },
     red = { 1.00, 0.25, 0.20 },
     orange = { 1.00, 0.55, 0.10 },
+    gold = { 1.00, 0.78, 0.25 },
 }
-
-local CARD_Y = 114
-local HOLD_LABEL_Y = 188
-local MESSAGE_Y = 205
-local COUNTER_Y = 222
-local BOTTOM_Y = 266
-local PANEL_Y = 300
-local BUTTON_Y, BUTTON_H = 305, 22
-
-local PAY_X, PAY_Y, PAY_W, ROW_H = 70, 24, 260, 10
 
 local DEAL_INTERVAL = 0.11
 local FLIP_TIME = 0.09
@@ -53,10 +42,6 @@ local MARQUEE = "KULTAPOKERI   *   JOKERI KÄY MINKÄ TAHANSA KORTIN TILALLE   *
     .. "TUPLAUS: PIENI A-6, ISO 8-K, SEISKA HÄVIÄÄ   *   "
     .. "K = LISÄÄ RAHAA   M = ÄÄNET   F = KOKO RUUTU   *   ONNEA PELIIN!   *   "
 
-local function cardX(i)
-    return 50 + (i - 1) * 62
-end
-
 local function money(pennies)
     return string.format("%d,%02d", math.floor(pennies / 100), pennies % 100)
 end
@@ -66,8 +51,9 @@ local function dim(colour, amount)
     return { colour[1] * amount, colour[2] * amount, colour[3] * amount }
 end
 
-function UI.new(game, sprites, sound, font)
+function UI.new(game, sprites, sound, font, layout)
     local self = setmetatable({}, UI)
+    self.L = layout
     self.game, self.sprites, self.sound, self.font = game, sprites, sound, font
     self.time = 0
     self.slots = {}
@@ -80,8 +66,13 @@ function UI.new(game, sprites, sound, font)
     self.displayCredits = game.credits
     self.displayWin = 0
     self.pressed = {}
-    self.marqueeX = UI.W
+    self.marqueeX = layout.w
+    self.usingTouch = false
     return self
+end
+
+function UI:setLayout(layout)
+    self.L = layout
 end
 
 ---------------------------------------------------------------------------
@@ -117,6 +108,13 @@ function UI:blinkOn(rate)
     return (self.time * (rate or 2)) % 1 < 0.5
 end
 
+-- How to add money, for whichever input the player is using.
+function UI:addMoneyHint()
+    if not self.usingTouch then return "LISÄÄ RAHAA: PAINA K" end
+    if self.L.buttons.coin then return "LISÄÄ RAHAA: NAPAUTA +5 MK" end
+    return "LISÄÄ RAHAA: NAPAUTA RAHAA"
+end
+
 function UI:flashMessage(text, colour, seconds)
     self.flash = { text = text, colour = colour, untilTime = self.time + (seconds or 2) }
 end
@@ -143,7 +141,7 @@ end
 function UI:deal()
     local event = self.game:deal()
     if not event then
-        self:flashMessage("LISÄÄ RAHAA: PAINA K", C.lightRed, 2)
+        self:flashMessage(self:addMoneyHint(), C.lightRed, 2)
         self.sound:play("error")
         return
     end
@@ -279,17 +277,32 @@ function UI:keypressed(key)
     end
 end
 
+local function hit(rect, x, y)
+    return x >= rect.x and x < rect.x + rect.w and y >= rect.y and y < rect.y + rect.h
+end
+
 -- x, y are in virtual canvas pixels.
 function UI:clicked(x, y)
     for _, button in ipairs(self:buttons()) do
-        if x >= button.x and x < button.x + button.w and y >= BUTTON_Y and y < BUTTON_Y + BUTTON_H then
-            self:pressWhenFree(button.id)
+        if hit(button, x, y) then
+            if button.id == "coin" then
+                self.pressed.coin = PRESS_TIME
+                self:insertCoin()
+            else
+                self:pressWhenFree(button.id)
+            end
             return
         end
     end
-    if self.game.state == "hold" and y >= CARD_Y and y < CARD_Y + Sprites.CARD_H then
+    -- Tapping the RAHAA counter adds a coin too, for touch screens without K.
+    if hit(self.L.counters[3], x, y) then
+        self:insertCoin()
+        return
+    end
+    if self.game.state == "hold" then
         for i = 1, 5 do
-            if x >= cardX(i) and x < cardX(i) + Sprites.CARD_W then
+            local card = { x = self.L.cardX[i], y = self.L.cardY, w = Sprites.CARD_W, h = Sprites.CARD_H }
+            if hit(card, x, y) then
                 self:pressWhenFree(i)
                 return
             end
@@ -369,7 +382,7 @@ end
 function UI:render()
     love.graphics.setFont(self.font)
     love.graphics.setColor(C.screen)
-    love.graphics.rectangle("fill", 0, 0, UI.W, UI.SCREEN_H)
+    love.graphics.rectangle("fill", 0, 0, self.L.w, self.L.screenH)
 
     self:drawTitle()
     self:drawPaytable()
@@ -383,8 +396,9 @@ function UI:render()
 end
 
 function UI:drawTitle()
-    self:centred("KULTAPOKERI", UI.W / 2 + 2, 4 + 2, C.red, 2)
-    self:centred("KULTAPOKERI", UI.W / 2, 4, C.yellow, 2)
+    local cx, y = self.L.w / 2, self.L.titleY
+    self:centred("KULTAPOKERI", cx + 2, y + 2, C.red, 2)
+    self:centred("KULTAPOKERI", cx, y, C.yellow, 2)
 end
 
 function UI:drawBox(x, y, w, h)
@@ -398,6 +412,8 @@ function UI:drawBox(x, y, w, h)
 end
 
 function UI:drawPaytable()
+    local pay = self.L.pay
+    local PAY_X, PAY_Y, PAY_W, ROW_H = pay.x, pay.y, pay.w, pay.rowH
     local height = #poker.PAYTABLE * ROW_H + 6
     self:drawBox(PAY_X, PAY_Y, PAY_W, height)
     local bet = self.game:bet()
@@ -454,30 +470,31 @@ function UI:drawCards()
     end
     for i = 1, 5 do
         local slot = self.slots[i]
-        self:drawCardImage(self.game.hand[i], slot.face, slot.flip, cardX(i), CARD_Y)
+        self:drawCardImage(self.game.hand[i], slot.face, slot.flip, self.L.cardX[i], self.L.cardY)
     end
 end
 
 function UI:drawDoubleArea()
+    local cardY = self.L.cardY
     local function choiceBox(i, label, range)
-        local x = cardX(i)
-        self:drawBox(x, CARD_Y + 14, Sprites.CARD_W, 42)
-        self:centred(label, x + Sprites.CARD_W / 2, CARD_Y + 22, C.yellow)
-        self:centred(range, x + Sprites.CARD_W / 2, CARD_Y + 36, C.white)
+        local x = self.L.cardX[i]
+        self:drawBox(x, cardY + 14, Sprites.CARD_W, 42)
+        self:centred(label, x + Sprites.CARD_W / 2, cardY + 22, C.yellow)
+        self:centred(range, x + Sprites.CARD_W / 2, cardY + 36, C.white)
     end
     choiceBox(2, "PIENI", "A - 6")
     choiceBox(4, "ISO", "8 - K")
-    self:drawCardImage(self.doubleCard, self.doubleFace, self.doubleFlip, cardX(3), CARD_Y)
+    self:drawCardImage(self.doubleCard, self.doubleFace, self.doubleFlip, self.L.cardX[3], cardY)
 end
 
 function UI:drawHoldLabels()
     if self.cardArea ~= "hand" or self.game.state ~= "hold" then return end
     for i = 1, 5 do
         if self.game.held[i] then
-            local x = cardX(i)
+            local x, y = self.L.cardX[i], self.L.holdLabelY
             love.graphics.setColor(C.red)
-            love.graphics.rectangle("fill", x, HOLD_LABEL_Y, Sprites.CARD_W, 10)
-            self:centred("LUKITTU", x + Sprites.CARD_W / 2, HOLD_LABEL_Y + 1, C.white)
+            love.graphics.rectangle("fill", x, y, Sprites.CARD_W, 10)
+            self:centred("LUKITTU", x + Sprites.CARD_W / 2, y + 1, C.white)
         end
     end
 end
@@ -493,7 +510,7 @@ function UI:currentMessage()
         return "VOITTO MAKSETAAN", C.yellow, false
     elseif game.state == "ready" then
         if game.credits < game:bet() then
-            return "LISÄÄ RAHAA: PAINA K", C.lightRed, true
+            return self:addMoneyHint(), C.lightRed, true
         end
         return "VALITSE PANOS JA PAINA JAKO", C.white, false
     elseif game.state == "hold" then
@@ -512,7 +529,7 @@ end
 function UI:drawMessage()
     local text, colour, blinks = self:currentMessage()
     if blinks and not self:blinkOn(1.5) then return end
-    self:shadowed(text, UI.W / 2, MESSAGE_Y, colour)
+    self:shadowed(text, self.L.w / 2, self.L.messageY, colour)
 end
 
 function UI:drawCounters()
@@ -522,10 +539,11 @@ function UI:drawCounters()
         { "RAHAA", self.displayCredits },
     }
     for i, counter in ipairs(counters) do
-        local x = 12 + (i - 1) * 129
-        self:drawBox(x, COUNTER_Y, 118, 38)
-        self:centred(counter[1], x + 59, COUNTER_Y + 3, C.cyan)
-        self:shadowed(money(counter[2]), x + 59, COUNTER_Y + 16, C.yellow, 2)
+        local box = self.L.counters[i]
+        local cx = box.x + box.w / 2
+        self:drawBox(box.x, box.y, box.w, box.h)
+        self:centred(counter[1], cx, box.y + 3, C.cyan)
+        self:shadowed(money(counter[2]), cx, box.y + 16, C.yellow, 2)
     end
 end
 
@@ -534,19 +552,21 @@ function UI:drawBottomStrip()
         local history = self.game.doubleHistory
         local shown = #history - (self.revealing and 1 or 0)
         if shown <= 0 then return end
-        self:text("EDELLISET:", 20, BOTTOM_Y + 9, C.cyan)
+        local y = self.L.bottomY
+        self:text("EDELLISET:", self.L.historyLabelX, y + 9, C.cyan)
         for i = 1, shown do
             local image = self.sprites.minis[Sprites.key(history[i])]
             love.graphics.setColor(1, 1, 1)
-            love.graphics.draw(image, 90 + (i - 1) * 21, BOTTOM_Y + 2)
+            love.graphics.draw(image, self.L.historyX + (i - 1) * 21, y + 2)
         end
         return
     end
-    love.graphics.setScissor(6, BOTTOM_Y, UI.W - 12, 30)
+    local y = self.L.bottomY
+    love.graphics.setScissor(6, y, self.L.w - 12, 30)
     local width = self:textWidth(MARQUEE)
     local x = math.floor(self.marqueeX)
-    while x < UI.W do
-        self:text(MARQUEE, x, BOTTOM_Y + 12, C.yellow)
+    while x < self.L.w do
+        self:text(MARQUEE, x, y + 12, C.yellow)
         x = x + width
     end
     love.graphics.setScissor()
@@ -555,15 +575,16 @@ end
 -- Rounded black corners make the screen look like a CRT tube.
 function UI:drawScreenCorners()
     local radius = 9
+    local W, H = self.L.w, self.L.screenH
     love.graphics.setColor(0, 0, 0)
     for row = 0, radius - 1 do
         local dy = radius - row - 0.5
         local inset = radius - math.floor(math.sqrt(radius * radius - dy * dy) + 0.5)
         if inset > 0 then
             love.graphics.rectangle("fill", 0, row, inset, 1)
-            love.graphics.rectangle("fill", UI.W - inset, row, inset, 1)
-            love.graphics.rectangle("fill", 0, UI.SCREEN_H - 1 - row, inset, 1)
-            love.graphics.rectangle("fill", UI.W - inset, UI.SCREEN_H - 1 - row, inset, 1)
+            love.graphics.rectangle("fill", W - inset, row, inset, 1)
+            love.graphics.rectangle("fill", 0, H - 1 - row, inset, 1)
+            love.graphics.rectangle("fill", W - inset, H - 1 - row, inset, 1)
         end
     end
 end
@@ -573,7 +594,13 @@ function UI:buttons()
     local free = not self:busy()
     local list = {}
 
-    local left = { id = "left", x = 4, w = 42, hint = "TAB" }
+    local function place(button)
+        local rect = self.L.buttons[button.id]
+        button.x, button.y, button.w, button.h = rect.x, rect.y, rect.w, rect.h
+        return button
+    end
+
+    local left = place({ id = "left", hint = "TAB" })
     if state == "won" then
         left.label, left.colour, left.lit = "TUPLAA", BUTTON.red, game:canDouble()
     else
@@ -582,7 +609,7 @@ function UI:buttons()
     table.insert(list, left)
 
     for i = 1, 5 do
-        local button = { id = i, x = cardX(i), w = Sprites.CARD_W, hint = tostring(i) }
+        local button = place({ id = i, hint = tostring(i) })
         if state == "double" then
             if i == 2 or i == 4 then
                 button.label, button.colour, button.lit = i == 2 and "PIENI" or "ISO", BUTTON.orange, true
@@ -595,7 +622,7 @@ function UI:buttons()
         table.insert(list, button)
     end
 
-    local right = { id = "right", x = 354, w = 42, hint = "SPACE" }
+    local right = place({ id = "right", hint = "SPACE" })
     if state == "won" or state == "double" then
         right.label, right.colour, right.lit = "VOITOT", BUTTON.yellow, true
     else
@@ -606,16 +633,21 @@ function UI:buttons()
     for _, button in ipairs(list) do
         button.lit = button.lit and free
     end
+    -- Adding money works at any time, so the coin button is always lit.
+    if self.L.buttons.coin then
+        table.insert(list, place({ id = "coin", hint = "K", label = "+5 MK", colour = BUTTON.gold, lit = true }))
+    end
     return list
 end
 
 function UI:drawPanel()
+    local top, W, H = self.L.screenH, self.L.w, self.L.h
     love.graphics.setColor(0.05, 0.05, 0.06)
-    love.graphics.rectangle("fill", 0, PANEL_Y, UI.W, UI.H - PANEL_Y)
+    love.graphics.rectangle("fill", 0, top, W, H - top)
     love.graphics.setColor(0.17, 0.17, 0.19)
-    love.graphics.rectangle("fill", 0, PANEL_Y + 2, UI.W, UI.H - PANEL_Y - 2)
+    love.graphics.rectangle("fill", 0, top + 2, W, H - top - 2)
     love.graphics.setColor(0.30, 0.30, 0.34)
-    love.graphics.rectangle("fill", 0, PANEL_Y + 2, UI.W, 1)
+    love.graphics.rectangle("fill", 0, top + 2, W, 1)
 
     for _, button in ipairs(self:buttons()) do
         self:drawButton(button)
@@ -624,12 +656,12 @@ end
 
 function UI:drawButton(button)
     local pressed = self.pressed[button.id] ~= nil
-    local y = BUTTON_Y + (pressed and 1 or 0)
-    local x, w, h = button.x, button.w, BUTTON_H - 1
+    local y = button.y + (pressed and 1 or 0)
+    local x, w, h = button.x, button.w, button.h - 1
     local body = button.lit and button.colour or dim(button.colour, 0.38)
 
     love.graphics.setColor(0, 0, 0)
-    love.graphics.rectangle("fill", x, BUTTON_Y + 1, w, BUTTON_H)
+    love.graphics.rectangle("fill", x, button.y + 1, w, button.h)
     love.graphics.setColor(body)
     love.graphics.rectangle("fill", x, y, w, h)
     if not pressed then
@@ -641,8 +673,13 @@ function UI:drawButton(button)
     love.graphics.rectangle("fill", x, y + h - 2, w, 2)
 
     local labelColour = button.lit and { 0.05, 0.05, 0.05 } or { 0, 0, 0, 0.55 }
-    self:centred(button.label, x + w / 2, y + 6, labelColour)
-    self:centred(button.hint, x + w / 2, BUTTON_Y + BUTTON_H + 4, { 0.45, 0.45, 0.50 })
+    -- Big touch buttons get double-size labels when the text fits.
+    local scale = (h >= 30 and self:textWidth(button.label, 2) <= w - 8) and 2 or 1
+    self:centred(button.label, x + w / 2, y + math.floor((h - 8 * scale) / 2), labelColour, scale)
+    -- Key hints mean nothing on a touch screen.
+    if self.L.hints and not self.usingTouch then
+        self:centred(button.hint, x + w / 2, self.L.hintY, { 0.45, 0.45, 0.50 })
+    end
 end
 
 return UI

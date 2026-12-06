@@ -3,6 +3,7 @@
 
 local Game = require("src.game")
 local UI = require("src.ui")
+local Layout = require("src.layout")
 local Sound = require("src.sound")
 local Sprites = require("src.sprites")
 local font = require("src.font")
@@ -40,22 +41,33 @@ function App.load()
     App.sound = Sound.new()
     App.game = Game.new({ randomInt = love.math.random, credits = loadCredits() })
     App.lastSaved = App.game.credits
-    App.ui = UI.new(App.game, App.sprites, App.sound, App.font)
-    App.canvas = love.graphics.newCanvas(UI.W, UI.H)
+    local width, height = love.graphics.getDimensions()
+    App.ui = UI.new(App.game, App.sprites, App.sound, App.font, Layout.fit(width, height))
     App.vignette = makeVignette()
     App.layout()
 end
 
+-- Picks the landscape or portrait machine for the window, then scales it.
 -- Integer scaling keeps pixels even; use it unless it wastes a lot of space.
 function App.layout()
     local width, height = love.graphics.getDimensions()
-    local scale = math.min(width / UI.W, height / UI.H)
-    if scale >= 1 and scale - math.floor(scale) < 0.2 then
+    local L = Layout.fit(width, height)
+    if not App.canvas or App.canvas:getWidth() ~= L.w or App.canvas:getHeight() ~= L.h then
+        App.canvas = love.graphics.newCanvas(L.w, L.h)
+    end
+    App.L = L
+    App.ui:setLayout(L)
+
+    -- On high-DPI screens every virtual pixel covers several real pixels, so
+    -- uneven fractional scaling is invisible; snap only on 1x screens.
+    local scale = math.min(width / L.w, height / L.h)
+    local highDPI = love.window.getDPIScale() >= 2
+    if not highDPI and scale >= 1 and scale - math.floor(scale) < 0.2 then
         scale = math.floor(scale)
     end
     App.scale = scale
-    App.offsetX = math.floor((width - UI.W * scale) / 2)
-    App.offsetY = math.floor((height - UI.H * scale) / 2)
+    App.offsetX = math.floor((width - L.w * scale) / 2)
+    App.offsetY = math.floor((height - L.h * scale) / 2)
 end
 
 -- A pending win counts as yours, so it is not lost if the game closes.
@@ -85,21 +97,21 @@ function App.draw()
     love.graphics.setCanvas()
 
     love.graphics.clear(0.02, 0.02, 0.02)
-    local scale, ox, oy = App.scale, App.offsetX, App.offsetY
+    local scale, ox, oy, L = App.scale, App.offsetX, App.offsetY, App.L
     love.graphics.setColor(1, 1, 1)
     love.graphics.draw(App.canvas, ox, oy, 0, scale, scale)
 
     if App.scanlines and scale >= 2 then
         love.graphics.setColor(0, 0, 0, 0.28)
         local lineHeight = math.max(1, math.floor(scale / 2))
-        for row = 1, UI.SCREEN_H do
+        for row = 1, L.screenH do
             local y = math.floor(oy + row * scale + 0.5) - lineHeight
-            love.graphics.rectangle("fill", ox, y, UI.W * scale, lineHeight)
+            love.graphics.rectangle("fill", ox, y, L.w * scale, lineHeight)
         end
     end
     love.graphics.setColor(1, 1, 1)
     love.graphics.draw(App.vignette, ox, oy, 0,
-        UI.W * scale / App.vignette:getWidth(), UI.SCREEN_H * scale / App.vignette:getHeight())
+        L.w * scale / App.vignette:getWidth(), L.screenH * scale / App.vignette:getHeight())
 end
 
 function App.keypressed(key)
@@ -118,9 +130,20 @@ function App.keypressed(key)
     end
 end
 
-function App.mousepressed(x, y, button)
-    if button ~= 1 then return end
+local function pressAt(x, y)
     App.ui:clicked((x - App.offsetX) / App.scale, (y - App.offsetY) / App.scale)
+end
+
+-- Touch screens also send a copy of each tap as a mouse click; skip those,
+-- because touchpressed already handled the tap.
+function App.mousepressed(x, y, button, istouch)
+    if button ~= 1 or istouch then return end
+    pressAt(x, y)
+end
+
+function App.touchpressed(id, x, y)
+    App.ui.usingTouch = true
+    pressAt(x, y)
 end
 
 function App.resize()

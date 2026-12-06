@@ -5,8 +5,10 @@ function love.conf(t)
     t.window.title = "Kultapokeri"
     t.window.width = 800
     t.window.height = 700
-    t.window.minwidth = 400
-    t.window.minheight = 350
+    -- Small enough for any phone in either direction. In a browser the
+    -- window follows the page, and a larger minimum would squeeze the picture.
+    t.window.minwidth = 240
+    t.window.minheight = 240
     t.window.resizable = true
     t.window.highdpi = true
     t.window.vsync = 1

@@ -46,7 +46,10 @@ love .
 | F            | Fullscreen |
 | Esc          | Quit |
 
-You can also click the cards and the buttons.
+You can also click or tap the cards and the buttons. Tap RAHAA to insert a coin.
+
+On a phone held upright the machine switches to a taller, narrower layout with
+big touch buttons and a +5 MK coin button.
 
 ## Code
 
