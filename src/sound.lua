@@ -1,8 +1,11 @@
 -- Beeps and jingles synthesised at startup, in the style of a 90s machine's
 -- square-wave sound chip. No audio files needed.
 
+local Music = require("src.music")
+
 local RATE = 22050
 local VOLUME = 0.22
+local MUSIC_VOLUME = 0.75   -- music sits a little under the effects
 
 local function square(freq, t)
     return (t * freq) % 1 < 0.5 and 1 or -1
@@ -61,6 +64,14 @@ local function drumRoll(duration)
     end)
 end
 
+local function soundDataFrom(samples, volume)
+    local data = love.sound.newSoundData(#samples, RATE, 16, 1)
+    for i = 1, #samples do
+        data:setSample(i - 1, samples[i] * volume)
+    end
+    return data
+end
+
 local Sound = {}
 Sound.__index = Sound
 
@@ -87,7 +98,20 @@ function Sound.new()
     for name, buffer in pairs(buffers) do
         self.sources[name] = love.audio.newSource(buffer, "static")
     end
+    local tune = Music.render(Music.TUPLAUS, RATE)
+    self.music = love.audio.newSource(soundDataFrom(tune, VOLUME * MUSIC_VOLUME), "static")
+    self.music:setLooping(true)
     return self
+end
+
+-- Keeps the looping music playing while `on` is true. Call it every frame.
+function Sound:setMusic(on)
+    local playing = self.music:isPlaying()
+    if on and not self.muted then
+        if not playing then self.music:play() end
+    elseif playing then
+        self.music:stop()   -- also rewinds, so it starts from the top next time
+    end
 end
 
 function Sound:play(name)

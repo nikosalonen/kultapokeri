@@ -173,6 +173,7 @@ function UI:startDouble()
     self.doubleFace = false
     self.winBlink = nil
     self.flash = nil
+    self.doubleStartedAt = self.time
     self.sound:play("doubleStart")
 end
 
@@ -320,6 +321,12 @@ function UI:update(dt)
         slot.flip = math.max(0, slot.flip - dt)
     end
     self.doubleFlip = math.max(0, self.doubleFlip - dt)
+
+    -- The tuplaus music plays while the machine waits for PIENI or ISO,
+    -- starting just after the double-up jingle.
+    local waitingForGuess = self.game.state == "double"
+        and self.time - (self.doubleStartedAt or 0) > 0.15
+    self.sound:setMusic(waitingForGuess)
     for id, t in pairs(self.pressed) do
         self.pressed[id] = t > dt and t - dt or nil
     end
