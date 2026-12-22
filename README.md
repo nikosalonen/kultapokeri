@@ -149,6 +149,9 @@ python3 -m http.server 8000 --directory build/web
 Every push to `main` runs the tests, builds the web version and deploys it to
 GitHub Pages (`.github/workflows/pages.yml`).
 
+The public page counts visits with [counter.dev](https://counter.dev). Copies served
+from any other address are not counted.
+
 ## Tests
 
 ```fish
