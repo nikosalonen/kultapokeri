@@ -1,5 +1,6 @@
 local T = require("tests.lib")
 local Game = require("src.game")
+local Machines = require("src.machines")
 local test, eq, hand = T.test, T.eq, T.hand
 
 -- Returns a deck source that hands out prepared decks in order.
@@ -12,7 +13,7 @@ end
 
 local function newGame(options, bet)
     options = options or {}
-    options.pelit = options.pelit or 20
+    options.machine = Machines.kulta
     local game = Game.new(options)
     game.bet = bet or game.bet
     return game
@@ -57,13 +58,13 @@ end)
 
 test("the joker is in the deck only from a 3 mk bet up", function()
     for bet = 1, 5 do
-        local withJoker
-        local game = newGame({ deckSource = function(joker)
-            withJoker = joker
+        local asked
+        local game = newGame({ deckSource = function(jokers)
+            asked = jokers
             return hand(NOTHING)
         end }, bet)
         game:deal()
-        eq(withJoker, bet >= 3, "bet " .. bet)
+        eq(asked, bet >= 3 and 1 or 0, "bet " .. bet)
     end
 end)
 

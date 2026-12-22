@@ -41,8 +41,8 @@ function UI.new(game, sprites, sound, font, wideFont, layout)
     local self = setmetatable({}, UI)
     self.L = layout
     self.game, self.sound = game, sound
-    self.screen = Screen.new(sprites, font, wideFont)
-    self.cabinet = Cabinet.new(sprites, font)
+    self.screen = Screen.new(game.machine, sprites, font, wideFont)
+    self.cabinet = Cabinet.new(game.machine, sprites, font)
     self.dealer = Dealer.new(function(event)
         if not self.attract then self.sound:play(event) end
     end)
@@ -96,7 +96,7 @@ function UI:drawFromDeck()
         for i = 1, 5 do
             if i ~= event.replaced[#event.replaced] then table.insert(others, game.hand[i]) end
         end
-        suspense = poker.lastCardMatters(others, game:usesJoker())
+        suspense = poker.lastCardMatters(others, game.roundJokers)
     end
 
     self.highlight = nil
@@ -351,14 +351,15 @@ end
 
 function UI:dealExample()
     local attract = self.attract
+    local paytable = self.game.machine.paytable
     attract.index = attract.index % #EXAMPLE_HANDS + 1
     -- Viitoset cannot be made at the bets that have no joker.
-    if not poker.PAYTABLE[attract.index].pays[self.game.bet] then attract.index = attract.index + 1 end
+    if not paytable[attract.index].pays[self.game.bet] then attract.index = attract.index + 1 end
     self.highlight = nil
     self.payTableVisible = false
     self.dealer:deal(EXAMPLE_HANDS[attract.index], function()
         self.payTableVisible = true
-        self.highlight = poker.PAYTABLE[attract.index].id
+        self.highlight = paytable[attract.index].id
         attract.nextAt = self.time + ATTRACT_HAND_TIME
     end, { noShuffle = true })
 end

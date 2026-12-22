@@ -1,7 +1,6 @@
 -- Draws the machine around the CRT picture: red sides, grey front plate, name,
 -- banner, printed pay table and rules, and the lit buttons.
 
-local poker = require("src.poker")
 local Layout = require("src.layout")
 
 local Cabinet = {}
@@ -49,8 +48,8 @@ local RULES = {
     { "H KAAPPI", needsKeys = true },
 }
 
-function Cabinet.new(sprites, font)
-    return setmetatable({ sprites = sprites, font = font }, Cabinet)
+function Cabinet.new(machine, sprites, font)
+    return setmetatable({ machine = machine, sprites = sprites, font = font }, Cabinet)
 end
 
 local function fill(colour, x, y, w, h, alpha)
@@ -167,9 +166,10 @@ end
 function Cabinet:drawPayPanel(rect)
     self:printedBox(rect)
     self:centredText("VOITOT MK", rect.x + rect.w / 2, rect.y + 5, C.ink)
-    for i, entry in ipairs(poker.PAYTABLE) do
+    for i, entry in ipairs(self.machine.paytable) do
         local y = rect.y + 8 + i * 11
-        local range = (entry.pays[1] or entry.pays[poker.JOKER_MIN_BET]) .. "-" .. entry.pays[poker.MAX_BET]
+        local lowest = entry.pays[1] or entry.pays[2] or entry.pays[3]
+        local range = lowest .. "-" .. entry.pays[#entry.pays]
         self:text(entry.name, rect.x + 3, y, C.ink)
         self:text(range, rect.x + rect.w - 3 - self.font:getWidth(range), y, C.ink)
     end

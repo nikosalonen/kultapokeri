@@ -8,33 +8,31 @@
 --   won     a win is pending: collect it or double it
 --   double  double-up card is face down, player must guess small or big
 --
--- Money is in whole marks and sits in two places, as on the original machine:
--- `pelit` is money the player has inserted, `voitot` is collected wins.
+-- Money is a whole number of the machine's unit (marks or cents) and sits in two
+-- places, as on the original machine: `pelit` is money the player has inserted,
+-- `voitot` is collected wins. `bet` is a step from 1 to 5; stake() is its price.
 
 local poker = require("src.poker")
+local Machines = require("src.machines")
 
 local Game = {}
 Game.__index = Game
 
-Game.START_PELIT = 20
-Game.START_BET = 3
-Game.COINS = { 1, 5 }
-Game.DOUBLE_MAX = 50   -- a bigger win cannot be doubled and is collected at once
-
 local function defaultDeckSource(randomInt)
-    return function(withJoker)
-        return poker.shuffle(poker.newDeck(withJoker), randomInt)
+    return function(jokers)
+        return poker.shuffle(poker.newDeck(jokers), randomInt)
     end
 end
 
--- options.deckSource(withJoker) returns a shuffled deck; tests pass fixed decks.
+-- options.machine is one of src/machines.lua. options.deckSource(jokers) returns
+-- a shuffled deck with that many jokers; tests pass fixed decks.
 function Game.new(options)
-    options = options or {}
     local self = setmetatable({}, Game)
+    self.machine = assert(options.machine, "a game needs a machine")
     self.deckSource = options.deckSource or defaultDeckSource(options.randomInt)
-    self.pelit = options.pelit or Game.START_PELIT
+    self.pelit = options.pelit or self.machine.startMoney
     self.voitot = options.voitot or 0
-    self.bet = Game.START_BET
+    self.bet = self.machine.startBet
     self.state = "ready"
     self.hand = {}
     self.held = { false, false, false, false, false }
@@ -47,12 +45,12 @@ function Game:money()
     return self.pelit + self.voitot
 end
 
-function Game:usesJoker()
-    return self.bet >= poker.JOKER_MIN_BET
+function Game:stake()
+    return self.machine.stakes[self.bet]
 end
 
 function Game:canDeal()
-    return self.state == "ready" and self:money() >= self.bet
+    return self.state == "ready" and self:money() >= self:stake()
 end
 
 function Game:canPayOut()
@@ -66,17 +64,19 @@ end
 
 function Game:changeBet()
     if self.state ~= "ready" then return nil end
-    self.bet = self.bet % poker.MAX_BET + 1
+    self.bet = self.bet % #self.machine.stakes + 1
     return { type = "bet", bet = self.bet }
 end
 
 function Game:deal()
     if not self:canDeal() then return nil end
-    local fromPelit = math.min(self.pelit, self.bet)
+    local stake = self:stake()
+    local fromPelit = math.min(self.pelit, stake)
     self.pelit = self.pelit - fromPelit
-    self.voitot = self.voitot - (self.bet - fromPelit)
+    self.voitot = self.voitot - (stake - fromPelit)
 
-    self.deck = self.deckSource(self:usesJoker())
+    self.roundJokers = self.machine.jokers[self.bet]
+    self.deck = self.deckSource(self.roundJokers)
     self.nextCard = 1
     self.hand = {}
     for i = 1, 5 do
@@ -111,7 +111,7 @@ function Game:draw()
         end
     end
     self.handId = poker.evaluate(self.hand)
-    local win = poker.payout(self.handId, self.bet)
+    local win = Machines.payout(self.machine, self.handId, self.bet)
     return {
         type = "draw", replaced = replaced, handId = self.handId,
         win = win, collected = self:settle(win),
@@ -123,7 +123,7 @@ end
 function Game:settle(win)
     self.win = win
     self.state = win > 0 and "won" or "ready"
-    if win > Game.DOUBLE_MAX then
+    if win > self.machine.doubleMax then
         self:collect()
         return true
     end
@@ -156,8 +156,8 @@ end
 -- choice is "small" or "big"
 function Game:guess(choice)
     if self.state ~= "double" then return nil end
-    local card = self.deckSource(false)[1]
-    local won = poker.doubleUpWins(card, choice)
+    local card = self.deckSource(0)[1]
+    local won = poker.doubleUp(card, choice) == "win"
     local win = won and self.win * 2 or 0
     return { type = "double_result", card = card, won = won, win = win, collected = self:settle(win) }
 end

@@ -37,8 +37,41 @@ evaluates("5c 6d JO 8s 9c", "straight")
 evaluates("8c 8d JO Ks 2c", "three_kind")
 evaluates("2c 5d 9h Ks JO", nil)
 
+-- Two jokers
+evaluates("As Ah Ad JO JO", "five_kind")
+evaluates("9h JO JO Qh Kh", "straight_flush")
+evaluates("Ah 2h JO JO 5h", "straight_flush")
+evaluates("7c 7d JO JO 2c", "four_kind")
+evaluates("2h 5h JO JO Kh", "flush")
+evaluates("5c 6d JO JO 9c", "straight")
+evaluates("2c 7d JO JO Ks", "three_kind")
+
+-- The slow way to value a joker: try it as every card and keep the best hand.
+local function slowEvaluate(hand)
+    local strength = {}
+    for index, entry in ipairs(poker.HANDS) do strength[entry.id] = #poker.HANDS - index + 1 end
+    local best = nil
+    for _, card in ipairs(poker.newDeck(0)) do
+        local result = poker.evaluate({ hand[1], hand[2], hand[3], hand[4], card })
+        if (strength[result] or 0) > (strength[best] or 0) then best = result end
+    end
+    return best
+end
+
+test("a joker is worth the best card it could be, in 5000 random hands", function()
+    math.randomseed(7)
+    for _ = 1, 5000 do
+        local deck = poker.shuffle(poker.newDeck(0))
+        deck[5] = { joker = true }
+        local cards = { deck[1], deck[2], deck[3], deck[4], deck[5] }
+        local text = ""
+        for i = 1, 4 do text = text .. cards[i].rank .. cards[i].suit .. " " end
+        eq(poker.evaluate(cards), slowEvaluate(cards), text .. "JO")
+    end
+end)
+
 test("deck with joker has 52 unique cards and one joker", function()
-    local deck = poker.newDeck(true)
+    local deck = poker.newDeck(1)
     eq(#deck, 53, "size")
     local seen, jokers = {}, 0
     for _, card in ipairs(deck) do
@@ -54,11 +87,17 @@ test("deck with joker has 52 unique cards and one joker", function()
 end)
 
 test("deck without joker has 52 cards", function()
-    eq(#poker.newDeck(false), 52)
+    eq(#poker.newDeck(0), 52)
+end)
+
+test("deck with the extra joker has 54 cards, two of them jokers", function()
+    local jokers = 0
+    for _, card in ipairs(poker.newDeck(2)) do jokers = jokers + (card.joker and 1 or 0) end
+    eq(#poker.newDeck(2), 54); eq(jokers, 2)
 end)
 
 test("shuffle keeps every card", function()
-    local deck = poker.newDeck(true)
+    local deck = poker.newDeck(1)
     local calls = 0
     poker.shuffle(deck, function(n) calls = calls + 1; return ((calls * 7) % n) + 1 end)
     eq(#deck, 53, "size")
@@ -71,61 +110,43 @@ test("shuffle keeps every card", function()
     eq(count, 53, "distinct cards")
 end)
 
-test("payouts match the original pay table", function()
-    eq(poker.payout("two_pair", 1), 3)
-    eq(poker.payout("straight_flush", 1), 20)
-    eq(poker.payout("three_kind", 3), 6)
-    eq(poker.payout("flush", 3), 15)
-    eq(poker.payout("five_kind", 3), 60)
-    eq(poker.payout("four_kind", 5), 75)
-    eq(poker.payout("five_kind", 5), 100)
-    eq(poker.payout(nil, 5), 0)
-end)
-
-test("five of a kind has no payout at bets without the joker", function()
-    eq(poker.payout("five_kind", 1), 0)
-    eq(poker.payout("five_kind", 2), 0)
-end)
-
-test("no hand pays less at a higher bet, or more than a better hand", function()
-    for index, entry in ipairs(poker.PAYTABLE) do
-        eq(#entry.pays, poker.MAX_BET, entry.id .. " bets")
-        for bet = 1, poker.MAX_BET do
-            local pays = poker.payout(entry.id, bet)
-            T.truthy(bet == 1 or pays >= poker.payout(entry.id, bet - 1), entry.id .. " grows with the bet")
-            local better = poker.PAYTABLE[index - 1]
-            T.truthy(not better or not better.pays[bet] or better.pays[bet] >= pays, entry.id .. " order")
-        end
-    end
-end)
-
-local function matters(text, withJoker, expected)
-    test("last card after " .. text .. " matters: " .. tostring(expected), function()
-        eq(poker.lastCardMatters(hand(text), withJoker), expected)
+local function matters(text, jokers, expected)
+    test("last card after " .. text .. ", " .. jokers .. " jokers, matters: " .. tostring(expected), function()
+        eq(poker.lastCardMatters(hand(text), jokers), expected)
     end)
 end
-matters("10h 2c Jd 10s", false, true)    -- a pair can become two pairs
-matters("2h 5h 9h Kh", false, true)      -- flush draw
-matters("2h 5c 9d Ks", false, false)     -- can only pair up
-matters("2h 5c 9d Ks", true, false)      -- the joker only makes a pair
-matters("Ah Ad Kc Ks", false, true)      -- two pairs can become a full house
+matters("10h 2c Jd 10s", 0, true)    -- a pair can become two pairs
+matters("2h 5h 9h Kh", 0, true)      -- flush draw
+matters("2h 5c 9d Ks", 0, false)     -- can only pair up
+matters("2h 5c 9d Ks", 1, false)      -- the joker only makes a pair
+matters("Ah Ad Kc Ks", 0, true)      -- two pairs can become a full house
+matters("2h 5c 9d JO", 1, true)       -- the joker is in the hand: a pair makes three
+matters("2h 5c 9d JO", 2, true)
+matters("2h 5c 9d Ks", 2, false)     -- one joker of the two only makes a pair
 
-test("paytable is ordered from best hand to worst", function()
-    eq(poker.PAYTABLE[1].id, "five_kind")
-    eq(poker.PAYTABLE[#poker.PAYTABLE].id, "two_pair")
+test("hands are listed from best to worst", function()
+    eq(poker.HANDS[1].id, "five_kind"); eq(poker.HANDS[1].name, "VIITOSET")
+    eq(poker.HANDS[#poker.HANDS].id, "two_pair")
 end)
 
--- Double-up: small is A-6 (ace counts as 1), big is 8-K, a seven always loses.
-local function guess(cardText, choice, expected)
-    test("double-up " .. cardText .. " " .. choice .. " -> " .. tostring(expected), function()
-        eq(poker.doubleUpWins(hand(cardText)[1], choice), expected)
+-- Double-up: small is A-6 (ace counts as 1), big is 8-K.
+local function guess(cardText, choice, expected, redSevenKeeps)
+    test("double-up " .. cardText .. " " .. choice .. " -> " .. expected, function()
+        eq(poker.doubleUp(hand(cardText)[1], choice, redSevenKeeps), expected)
     end)
 end
-guess("Ah", "small", true)
-guess("6c", "small", true)
-guess("6c", "big", false)
-guess("8d", "big", true)
-guess("Ks", "big", true)
-guess("Ks", "small", false)
-guess("7h", "small", false)
-guess("7h", "big", false)
+guess("Ah", "small", "win")
+guess("6c", "small", "win")
+guess("6c", "big", "lose")
+guess("8d", "big", "win")
+guess("Ks", "big", "win")
+guess("Ks", "small", "lose")
+guess("7h", "small", "lose")
+guess("7h", "big", "lose")
+for _, choice in ipairs({ "small", "big" }) do
+    guess("7h", choice, "keep", true)
+    guess("7d", choice, "keep", true)
+    guess("7s", choice, "lose", true)
+    guess("7c", choice, "lose", true)
+    guess("JO", choice, "win", true)
+end

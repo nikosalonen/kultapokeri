@@ -2,6 +2,7 @@
 -- look (scanlines and vignette), window keys, and saving the money between runs.
 
 local Game = require("src.game")
+local Machines = require("src.machines")
 local UI = require("src.ui")
 local Layout = require("src.layout")
 local Sound = require("src.sound")
@@ -37,7 +38,9 @@ function App.load()
     local normalFont, wideFont = font.build(), font.build({ wide = true })
     App.sound = Sound.new()
     local pelit, voitot = Save.decode(readFile(Save.FILE), readFile(Save.OLD_FILE))
-    App.game = Game.new({ randomInt = love.math.random, pelit = pelit, voitot = voitot })
+    App.game = Game.new({
+        machine = Machines.kulta, randomInt = love.math.random, pelit = pelit, voitot = voitot,
+    })
     App.lastSaved = App.moneyText()
     App.settings = Save.decodeSettings(readFile(Save.SETTINGS_FILE))
     App.ui = UI.new(App.game, Sprites.build(normalFont, wideFont), App.sound, normalFont, wideFont,

@@ -237,7 +237,7 @@ function M.build(font, wideFont)
         coinMk = maskImage(data.coinMk),
         title = renderTitle("KULTAPOKERI"),
     }
-    for _, card in ipairs(poker.newDeck(true)) do
+    for _, card in ipairs(poker.newDeck(1)) do
         sprites.cards[M.key(card)] = renderCard(card, ctx)
     end
     return sprites

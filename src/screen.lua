@@ -1,7 +1,6 @@
 -- Draws the CRT picture: the top strip, deck, pay table, cards and bottom
 -- strip. It only shows the values in `view`, which src/ui.lua fills in.
 
-local poker = require("src.poker")
 local Picture = require("src.picture")
 local Sprites = require("src.sprites")
 
@@ -26,8 +25,8 @@ local C = {
 
 local CONGRATULATION_COLOURS = { { 0.80, 0.40, 1.00 }, { 0.35, 0.95, 0.35 } }
 
-function Screen.new(sprites, font, wideFont)
-    return setmetatable({ sprites = sprites, font = font, wideFont = wideFont }, Screen)
+function Screen.new(machine, sprites, font, wideFont)
+    return setmetatable({ machine = machine, sprites = sprites, font = font, wideFont = wideFont }, Screen)
 end
 
 function Screen:text(text, x, y, colour, font, scale)
@@ -96,7 +95,7 @@ end
 
 function Screen:drawPayTable(view)
     local x, right = Picture.PAY_X, Picture.PAY_X + Picture.PAY_W
-    for i, entry in ipairs(poker.PAYTABLE) do
+    for i, entry in ipairs(self.machine.paytable) do
         local y = Picture.PAY_Y + (i - 1) * Picture.PAY_ROW_H
         local colour = C.yellow
         if entry.id == view.highlight then

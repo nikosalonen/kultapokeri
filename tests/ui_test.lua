@@ -1,12 +1,14 @@
 -- Plays the machine through its buttons, without drawing or sound.
 local T = require("tests.lib")
 local Game = require("src.game")
+local Machines = require("src.machines")
 local Layout = require("src.layout")
 local UI = require("src.ui")
 local test, eq, truthy, hand = T.test, T.eq, T.truthy, T.hand
 
 local function newMachine(options, ...)
     local decks = { ... }
+    options.machine = options.machine or Machines.kulta
     options.deckSource = function() return hand(table.remove(decks, 1)) end
     local game = Game.new(options)
     game.bet = options.bet or game.bet
