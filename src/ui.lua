@@ -132,7 +132,7 @@ function UI:guess(choice)
     self.dealer:revealDouble(event.card, function()
         self.guessedStake = nil
         self.hiddenWin = 0
-        if not event.won then
+        if event.result == "lose" then
             self.sound:play("lose")
             self.payTableVisible = true
         elseif event.collected then

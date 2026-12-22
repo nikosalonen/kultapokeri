@@ -32,6 +32,8 @@ function Game.new(options)
     self.deckSource = options.deckSource or defaultDeckSource(options.randomInt)
     self.pelit = options.pelit or self.machine.startMoney
     self.voitot = options.voitot or 0
+    self.extraJoker = options.extraJoker or false   -- one more joker in the next round's deck
+    self.roundJokers = 0                            -- jokers in this round's deck
     self.bet = self.machine.startBet
     self.state = "ready"
     self.hand = {}
@@ -47,6 +49,11 @@ end
 
 function Game:stake()
     return self.machine.stakes[self.bet]
+end
+
+-- True from winning the extra joker until the round that uses it is over.
+function Game:hasExtraJoker()
+    return self.extraJoker or (self.state ~= "ready" and self.roundJokers > self.machine.jokers[self.bet])
 end
 
 function Game:canDeal()
@@ -75,7 +82,8 @@ function Game:deal()
     self.pelit = self.pelit - fromPelit
     self.voitot = self.voitot - (stake - fromPelit)
 
-    self.roundJokers = self.machine.jokers[self.bet]
+    self.roundJokers = self.machine.jokers[self.bet] + (self.extraJoker and 1 or 0)
+    self.extraJoker = false
     self.deck = self.deckSource(self.roundJokers)
     self.nextCard = 1
     self.hand = {}
@@ -111,19 +119,23 @@ function Game:draw()
         end
     end
     self.handId = poker.evaluate(self.hand)
+    local extraJokerHands = self.machine.extraJokerHands
+    if extraJokerHands and extraJokerHands[self.handId] and self.bet == #self.machine.stakes then
+        self.extraJoker = true
+    end
     local win = Machines.payout(self.machine, self.handId, self.bet)
     return {
         type = "draw", replaced = replaced, handId = self.handId,
-        win = win, collected = self:settle(win),
+        win = win, collected = self:settle(win), extraJoker = self.extraJoker or nil,
     }
 end
 
--- Leaves a win pending, or collects it when it is too big to double.
--- Returns true when the win was collected.
-function Game:settle(win)
+-- Leaves a win pending, or collects it when it is too big to double or when
+-- doubling is over. Returns true when the win was collected.
+function Game:settle(win, doublingIsOver)
     self.win = win
     self.state = win > 0 and "won" or "ready"
-    if win > self.machine.doubleMax then
+    if win > self.machine.doubleMax or doublingIsOver then
         self:collect()
         return true
     end
@@ -153,13 +165,17 @@ function Game:startDouble()
     return { type = "double_start", win = self.win }
 end
 
--- choice is "small" or "big"
+-- choice is "small" or "big". The event's result is "win", "keep" (the win stays
+-- as it was and is collected) or "lose".
 function Game:guess(choice)
     if self.state ~= "double" then return nil end
-    local card = self.deckSource(0)[1]
-    local won = poker.doubleUp(card, choice) == "win"
-    local win = won and self.win * 2 or 0
-    return { type = "double_result", card = card, won = won, win = win, collected = self:settle(win) }
+    local card = self.deckSource(self.machine.jokerInDouble and self.roundJokers or 0)[1]
+    local result = poker.doubleUp(card, choice, self.machine.redSevenKeeps)
+    local win = ({ win = self.win * 2, keep = self.win, lose = 0 })[result]
+    return {
+        type = "double_result", card = card, result = result,
+        win = win, collected = self:settle(win, result == "keep"),
+    }
 end
 
 return Game

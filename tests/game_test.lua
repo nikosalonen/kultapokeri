@@ -146,7 +146,7 @@ test("double-up win doubles the pending win", function()
     game:startDouble()
     eq(game.state, "double")
     local event = game:guess("big")
-    eq(event.won, true); eq(event.card.rank, 13); eq(event.collected, false)
+    eq(event.result, "win"); eq(event.card.rank, 13); eq(event.collected, false)
     eq(game.win, 6)
     eq(game.state, "won")
 end)
@@ -165,7 +165,7 @@ test("double-up loss clears the win", function()
     dealAndKeep(game)
     game:startDouble()
     local event = game:guess("big")
-    eq(event.won, false); eq(event.collected, false)
+    eq(event.result, "lose"); eq(event.collected, false)
     eq(game.win, 0); eq(game.voitot, 4)
     eq(game.state, "ready")
 end)
@@ -196,4 +196,125 @@ test("coins go to PELIT", function()
     local game = newGame({ pelit = 0 })
     game:insertCoin(1); game:insertCoin(5)
     eq(game.pelit, 6); eq(game.voitot, 0)
+end)
+
+---------------------------------------------------------------------------
+-- Jokeripokeri. Money is in cents.
+
+-- Returns a game with prepared decks, and the list of joker counts asked for.
+local function jokeriGame(bet, ...)
+    local source, asked = decks(...), {}
+    local game = Game.new({ machine = Machines.jokeri, deckSource = function(jokers)
+        table.insert(asked, jokers)
+        return source()
+    end })
+    game.bet = bet
+    return game, asked
+end
+
+local STRAIGHT_FLUSH = "9h 10h Jh Qh Kh"
+local FLUSH = "2h 5h 9h Jh Kh"
+
+test("jokeri: starts with 10 euros and a 60 cent bet", function()
+    local game = Game.new({ machine = Machines.jokeri })
+    eq(game.pelit, 1000); eq(game.voitot, 0); eq(game:stake(), 60)
+end)
+
+test("jokeri: every bet costs its stake and has one joker in the deck", function()
+    for bet, stake in ipairs({ 20, 40, 60, 80, 100 }) do
+        local game, asked = jokeriGame(bet, NOTHING)
+        game:deal()
+        eq(game.pelit, 1000 - stake, "bet " .. bet); eq(asked[1], 1, "jokers at bet " .. bet)
+    end
+end)
+
+test("jokeri: a full house at the top bet adds a joker to the next round only", function()
+    local game, asked = jokeriGame(5, FULL_HOUSE, NOTHING, NOTHING)
+    eq(dealAndKeep(game).extraJoker, true); game:collect()
+    eq(game.extraJoker, true)
+    game.bet = 1; dealAndKeep(game)
+    eq(game.extraJoker, false)
+    dealAndKeep(game)
+    eq(table.concat(asked, " "), "1 2 1")
+end)
+
+test("jokeri: the extra joker needs the top bet and at least a full house", function()
+    eq(dealAndKeep((jokeriGame(4, FULL_HOUSE))).extraJoker, nil)
+    eq(dealAndKeep((jokeriGame(5, FLUSH))).extraJoker, nil)
+    eq(dealAndKeep((jokeriGame(5, STRAIGHT_FLUSH))).extraJoker, true)
+end)
+
+test("jokeri: a round with the extra joker can win the next one", function()
+    local game, asked = jokeriGame(5, FULL_HOUSE, FULL_HOUSE, NOTHING)
+    dealAndKeep(game); game:collect()
+    eq(dealAndKeep(game).extraJoker, true); game:collect()
+    game:deal()
+    eq(table.concat(asked, " "), "1 2 2")
+end)
+
+test("jokeri: the extra joker is also in the deck of that round's double-up", function()
+    local game, asked = jokeriGame(5, FULL_HOUSE, TWO_PAIR, "2c")
+    dealAndKeep(game); game:collect(); dealAndKeep(game)
+    game:startDouble(); game:guess("small")
+    eq(table.concat(asked, " "), "1 2 2")
+end)
+
+test("jokeri: doubling the win that earned the extra joker does not use it", function()
+    local game, asked = jokeriGame(5, FULL_HOUSE, "2c", NOTHING)
+    dealAndKeep(game); game:startDouble(); game:guess("big")
+    game:deal()
+    eq(table.concat(asked, " "), "1 1 2")
+end)
+
+test("jokeri: hasExtraJoker is true from winning it until its round is over", function()
+    local game = jokeriGame(5, FULL_HOUSE, TWO_PAIR)
+    eq(game:hasExtraJoker(), false)
+    dealAndKeep(game); eq(game:hasExtraJoker(), true, "won")
+    game:collect(); eq(game:hasExtraJoker(), true, "waiting for the next deal")
+    dealAndKeep(game); eq(game:hasExtraJoker(), true, "its win is still pending")
+    game:collect(); eq(game:hasExtraJoker(), false, "round over")
+    game:changeBet(); eq(game:hasExtraJoker(), false)
+end)
+
+test("jokeri: a red seven ends the double-up and keeps the win", function()
+    local game = jokeriGame(5, TWO_PAIR, "7h")
+    dealAndKeep(game); game:startDouble()
+    local event = game:guess("big")
+    eq(event.result, "keep"); eq(event.win, 200); eq(event.collected, true)
+    eq(game.voitot, 200); eq(game.win, 0); eq(game.state, "ready")
+end)
+
+test("jokeri: a black seven loses", function()
+    local game = jokeriGame(5, TWO_PAIR, "7s")
+    dealAndKeep(game); game:startDouble()
+    local event = game:guess("small")
+    eq(event.result, "lose"); eq(event.win, 0); eq(event.collected, false)
+    eq(game.voitot, 0); eq(game.state, "ready")
+end)
+
+test("jokeri: a joker doubles the win whichever way you guess", function()
+    for _, choice in ipairs({ "small", "big" }) do
+        local game = jokeriGame(5, TWO_PAIR, "JO")
+        dealAndKeep(game); game:startDouble()
+        eq(game:guess(choice).result, "win"); eq(game.win, 400); eq(game.state, "won")
+    end
+end)
+
+test("jokeri: 24 euros can be doubled, 30 euros goes straight to VOITOT", function()
+    eq(dealAndKeep((jokeriGame(4, STRAIGHT_FLUSH))).collected, false)
+    local game = jokeriGame(5, STRAIGHT_FLUSH)
+    eq(dealAndKeep(game).collected, true); eq(game.voitot, 3000)
+end)
+
+test("kulta: no extra joker, and no joker in the double-up deck", function()
+    local asked = {}
+    local source = decks(FULL_HOUSE, "7h")
+    local game = newGame({ deckSource = function(jokers)
+        table.insert(asked, jokers)
+        return source()
+    end }, 5)
+    eq(dealAndKeep(game).extraJoker, nil); eq(game:hasExtraJoker(), false)
+    game:startDouble()
+    eq(game:guess("big").result, "lose", "a red seven loses here")
+    eq(table.concat(asked, " "), "1 0")
 end)

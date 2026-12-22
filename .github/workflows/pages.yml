@@ -27,6 +27,7 @@ jobs:
         run: |
           luajit tests/run.lua
           luajit tests/font_check.lua
+          luajit tests/return_check.lua
 
       - uses: actions/setup-node@v4
         with:
