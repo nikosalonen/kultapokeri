@@ -49,6 +49,7 @@ end
 
 -- Saves whenever the money changes. A browser tab can close without calling
 -- love.quit, so saving only on quit would lose the money on the web build.
+-- There, web/index.html moves the files on to the browser's storage.
 local function saveMoney()
     App.bank:saveIfChanged(App.ui.game.machine.id)
 end
@@ -140,7 +141,7 @@ end
 
 function App.keypressed(key)
     if key == "escape" and App.settings.isOpen then
-        App.settings.isOpen = false
+        App.ui:press("settings")
     elseif key == "escape" then
         -- In a browser, quitting would just freeze the page.
         if love.system.getOS() ~= "Web" then love.event.quit() end
@@ -150,7 +151,7 @@ function App.keypressed(key)
     elseif key == "m" then
         App.settings:toggle("sound")
     elseif key == "h" then
-        App.settings:toggle("cabinet")
+        App.ui:toggleCabinet()
     elseif key == "s" then
         App.settings:toggle("scanlines")
     else

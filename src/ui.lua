@@ -266,6 +266,13 @@ function UI:pressInSettings(id)
     end
 end
 
+-- Key H, a shortcut past the panel. It clicks like a button.
+function UI:toggleCabinet()
+    self.lastInput = self.time
+    self.sound:play("click")
+    self.settings:toggle("cabinet")
+end
+
 local KEYS = {
     j = "coinSmall", k = "coinBig", a = "settings",
     p = "panos", t = "tuplaus", v = "voitonmaksu",

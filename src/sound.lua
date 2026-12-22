@@ -1,8 +1,9 @@
 -- Plays the effects and tunes. All sounds are made in code at startup, so no
 -- audio files are needed.
 --
--- There are three channels: the chip's noise, coins and button clicks, and the
--- music. A new sound cuts off the one before it on the same channel.
+-- There are four channels: the chip's noise, coins and button clicks, the extra
+-- joker, and the music. A new sound cuts off the one before it on the same
+-- channel.
 
 local Music = require("src.music")
 local Effects = require("src.effects")
@@ -77,15 +78,19 @@ function Sound:setMusic(name, level)
     end
     if self.music and self.music ~= wanted then self.music:stop() end   -- also rewinds
     self.music = wanted
-    -- The waiting tune lets the sound of the win finish first.
-    local chip = self.playing.chip
-    local mustWait = name == "waiting" and chip and chip:isPlaying()
+    -- The waiting tune lets the sounds of the win finish first.
+    local mustWait = name == "waiting" and (self:isBusy("chip") or self:isBusy("joker"))
     if wanted and not mustWait and not wanted:isPlaying() then wanted:play() end
+end
+
+function Sound:isBusy(channel)
+    local source = self.playing[channel]
+    return source ~= nil and source:isPlaying()
 end
 
 function Sound:play(name)
     if self.muted then return end
-    local channel = Effects.MECHANICAL[name] and "mechanical" or "chip"
+    local channel = Effects.CHANNELS[name] or "chip"
     if self.playing[channel] then self.playing[channel]:stop() end
     self.playing[channel] = self.effects[name]
     self.playing[channel]:play()

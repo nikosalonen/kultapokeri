@@ -83,10 +83,14 @@ for bet, hz in ipairs(BET_HZ) do
     Effects.LIST["bet" .. bet] = { level = 0.32, notes = { { 0, 0.14, hz, 14 } } }
 end
 
--- Effects made by coins and buttons, not by the chip. They can sound at the
--- same time as the chip's noise. The extra joker is here so that it does not
--- cut off the win it comes with.
-Effects.MECHANICAL = { click = true, coin = true, payout = true, tick = true, joker = true }
+-- The channel of each effect; the ones not listed are on the "chip" channel.
+-- Coins and buttons are not made by the chip, so they can sound together with
+-- its noise. The extra joker comes with a win, a running count and button
+-- presses, and none of them may cut it off.
+Effects.CHANNELS = {
+    click = "mechanical", coin = "mechanical", payout = "mechanical", tick = "mechanical",
+    joker = "joker",
+}
 
 function Effects.seconds(recipe)
     local last = 0

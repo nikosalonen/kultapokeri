@@ -96,7 +96,6 @@ test("the extra joker and the red seven play rising notes", function()
 end)
 
 test("the extra joker sounds together with the win, after its three knocks", function()
-    truthy(Effects.MECHANICAL.joker, "on the second channel")
     truthy(Effects.LIST.joker.notes[1][1] >= Effects.seconds(Effects.LIST.win))
 end)
 
