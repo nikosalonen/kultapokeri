@@ -117,6 +117,22 @@
       };
     };
 
+    // The game writes its saves to memory. Move them to the browser's storage
+    // often, and at once when the player leaves the page or the app: a phone
+    // can close the page without telling it.
+    var saving = false;
+    function saveGame() {
+      if (saving || !Module.saveFiles) return;
+      saving = true;
+      Module.saveFiles(function (error) {
+        saving = false;
+        if (error) console.error(error);
+      });
+    }
+    setInterval(saveGame, 3000);
+    window.addEventListener("pagehide", saveGame);
+    document.addEventListener("visibilitychange", function () { if (document.hidden) saveGame(); });
+
     var applicationLoad = function () {
       Love(Module);
     };
