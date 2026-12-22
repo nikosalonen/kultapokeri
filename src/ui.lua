@@ -7,6 +7,7 @@ local Dealer = require("src.dealer")
 local Picture = require("src.picture")
 local Screen = require("src.screen")
 local Cabinet = require("src.cabinet")
+local Machines = require("src.machines")
 
 local UI = {}
 UI.__index = UI
@@ -14,7 +15,6 @@ UI.__index = UI
 local PRESS_TIME = 0.12
 local LAMP_BLINK = 0.6           -- seconds each of PIENI and SUURI is lit
 local CONGRATULATION_TIME = 3.1  -- as long as the "bigwin" sound
-local PAYOUT_COIN = 5
 local PAYOUT_INTERVAL = 0.09
 local PAYOUT_LOCK = 0.6          -- a second press on VOITONMAKSU must not pay out at once
 local ATTRACT_DELAY = 25         -- seconds without input before example hands
@@ -53,6 +53,7 @@ function UI.new(game, sprites, sound, font, wideFont, layout)
     -- A win that is already in VOITOT but not shown yet, because the cards
     -- that decide it are still moving.
     self.hiddenWin = 0
+    self.extraJokerSign = game:hasExtraJoker()
     self.pressed = {}
     self.payTableVisible = true
     self.usingTouch = false
@@ -111,6 +112,7 @@ function UI:drawFromDeck()
         if event.win > 0 then
             self.sound:play(event.collected and "bigwin" or "win")
         end
+        if event.extraJoker then self.sound:play("joker") end
         if event.collected then self:countUp(event.win) end
     end, { suspense = suspense })
 end
@@ -135,6 +137,9 @@ function UI:guess(choice)
         if event.result == "lose" then
             self.sound:play("lose")
             self.payTableVisible = true
+        elseif event.result == "keep" then
+            self.sound:play("keep")
+            self:countUp(event.win, "PUNAINEN 7")
         elseif event.collected then
             self.sound:play("bigwin")
             self.congratulation = { startedAt = self.time, amount = event.win }
@@ -149,11 +154,14 @@ function UI:collect()
     if event then self:countUp(event.amount) end
 end
 
--- Shows a collected win moving to VOITOT one mark at a time.
-function UI:countUp(amount)
+-- Shows a collected win moving to VOITOT, in at most a hundred steps. note is
+-- shown next to it.
+function UI:countUp(amount, note)
+    local step = self.game.machine.countStep
+    step = step * math.ceil(amount / (step * 100))
     self.counting = {
-        kind = "collect", remaining = amount, step = 1, timer = 0, sound = "tick",
-        interval = math.max(0.02, math.min(0.08, 1.4 / amount)),
+        kind = "collect", remaining = amount, step = step, timer = 0, sound = "tick", note = note,
+        interval = math.max(0.02, math.min(0.08, 1.4 / math.ceil(amount / step))),
     }
 end
 
@@ -161,10 +169,11 @@ function UI:payOut()
     if self.time < self.payoutLockedUntil then return end
     local event = self.game:payOut()
     if not event then return end
-    local coins = math.ceil(event.amount / PAYOUT_COIN)
+    local coin = self.game.machine.payoutCoin
+    local coins = math.ceil(event.amount / coin)
     self.counting = {
         kind = "payout", remaining = event.amount, timer = 0, sound = "payout",
-        step = PAYOUT_COIN * math.ceil(coins / 25), interval = PAYOUT_INTERVAL,
+        step = coin * math.ceil(coins / 25), interval = PAYOUT_INTERVAL,
     }
 end
 
@@ -185,8 +194,8 @@ end
 ---------------------------------------------------------------------------
 -- Input
 
--- ids: 1-5 (VALITSE), tuplaus, pieni, suuri, panos, voitonmaksu, jako, coin1,
--- coin5, cabinet (hides or shows the cabinet; not part of the game)
+-- ids: 1-5 (VALITSE), tuplaus, pieni, suuri, panos, voitonmaksu, jako, coinSmall,
+-- coinBig, cabinet (hides or shows the cabinet; not part of the game)
 function UI:press(id)
     self.pressed[id] = PRESS_TIME
     self.lastInput = self.time
@@ -197,8 +206,8 @@ function UI:press(id)
     end
     if self.attract then self:stopAttract() end
 
-    if id == "coin1" or id == "coin5" then
-        self:insertCoin(id == "coin1" and 1 or 5)
+    if id == "coinSmall" or id == "coinBig" then
+        self:insertCoin(self.game.machine.coins[id == "coinSmall" and "small" or "big"])
         return
     end
     -- Any button finishes a running count. VOITONMAKSU stops there, so that
@@ -245,7 +254,7 @@ function UI:press(id)
 end
 
 local KEYS = {
-    j = "coin1", k = "coin5", h = "cabinet",
+    j = "coinSmall", k = "coinBig", h = "cabinet",
     p = "panos", t = "tuplaus", v = "voitonmaksu",
     left = "pieni", right = "suuri",
 }
@@ -302,6 +311,8 @@ function UI:update(dt)
     end
 
     self.dealer:update(dt)
+    -- The sign must not give the result away while the cards are moving.
+    if not self.dealer:busy() then self.extraJokerSign = self.game:hasExtraJoker() end
     self:updateCounting(dt)
     if self.congratulation and self.time - self.congratulation.startedAt > CONGRATULATION_TIME then
         self:finishCongratulation()
@@ -379,7 +390,7 @@ function UI:strip()
     if self.congratulation then
         return { left = "VOITIT", amount = self.congratulation.amount }
     elseif count then
-        return { left = count.kind == "collect" and "VOITIT" or "MAKSU", amount = count.remaining }
+        return { left = count.kind == "collect" and "VOITIT" or "MAKSU", amount = count.remaining, right = count.note }
     elseif game.state == "double" or self.guessedStake then
         local waiting = not self.dealer:busy()
         return { left = "TUPLAUS", amount = self.guessedStake or game.win * 2, right = waiting and "PIENI/SUURI" or nil }
@@ -413,6 +424,7 @@ function UI:view()
         pelit = game.pelit, voitot = voitot, bet = game.bet,
         payTableVisible = self.payTableVisible,
         highlight = self.highlight,
+        extraJoker = self.extraJokerSign,
         dealer = self.dealer,
         held = (game.state == "hold" or self.showHeld) and game.held or nil,
         strip = self:strip(),
@@ -427,8 +439,8 @@ local LABELS = {
     panos = { lines = { "PANOS" }, colour = "blue", hint = "P" },
     voitonmaksu = { lines = { "VOITON-", "MAKSU" }, colour = "yellow", hint = "V" },
     jako = { lines = { "JAKO" }, colour = "green", hint = "SPACE" },
-    coin1 = { lines = { "PUDOTA", "1 MK" }, colour = "green" },
-    coin5 = { lines = { "PUDOTA", "5 MK" }, colour = "green" },
+    coinSmall = { colour = "green" },
+    coinBig = { colour = "green" },
     cabinet = { lines = { "PIILOTA", "KAAPPI" }, bareLines = { "NÄYTÄ", "KAAPPI" }, colour = "grey" },
 }
 for slot = 1, 5 do
@@ -437,7 +449,7 @@ end
 
 function UI:lit(id)
     if id == "cabinet" then return false end   -- it has no lamp
-    if id == "coin1" or id == "coin5" then
+    if id == "coinSmall" or id == "coinBig" then
         return self.game:money() > 0 or self.time % 1 < 0.6
     end
     if self.dealer:busy() and not self.attract then return false end
@@ -460,11 +472,17 @@ function UI:lit(id)
     return state == "double" and pieniTurn == (id == "pieni")
 end
 
+function UI:buttonLines(id)
+    local machine = self.game.machine
+    if id == "coinSmall" then return { "PUDOTA", Machines.roundSum(machine, machine.coins.small) } end
+    if id == "coinBig" then return { "PUDOTA", Machines.roundSum(machine, machine.coins.big) } end
+    return self.L.bare and LABELS[id].bareLines or LABELS[id].lines
+end
+
 function UI:buttonList()
     local list = {}
     for id, rect in pairs(self.L.buttons) do
-        local label = LABELS[id]
-        local lines = self.L.bare and label.bareLines or label.lines
+        local label, lines = LABELS[id], self:buttonLines(id)
         table.insert(list, {
             id = id, x = rect.x, y = rect.y, w = rect.w, h = rect.h,
             -- A low button has room for one line only.

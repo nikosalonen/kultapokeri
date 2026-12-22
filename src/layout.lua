@@ -46,8 +46,8 @@ local function landscape()
         rulesPanel = { x = 452, y = 47, w = 99, h = 228 },
         panelY = 285,
         buttons = {
-            coin1 = { x = 426, y = 6, w = 60, h = 30 },
-            coin5 = { x = 492, y = 6, w = 60, h = 30 },
+            coinSmall = { x = 426, y = 6, w = 60, h = 30 },
+            coinBig = { x = 492, y = 6, w = 60, h = 30 },
         },
     }
     L.picture = { x = L.glass.x + (L.glass.w - Picture.W) / 2, y = L.glass.y + GLASS_MARGIN }
@@ -72,8 +72,8 @@ local function portrait(height)
     }
     local y = 28
     L.banner = { x = 4, y = y, w = 194, h = bannerH }
-    L.buttons.coin1 = { x = 204, y = y, w = 57, h = bannerH }
-    L.buttons.coin5 = { x = 267, y = y, w = 57, h = bannerH }
+    L.buttons.coinSmall = { x = 204, y = y, w = 57, h = bannerH }
+    L.buttons.coinBig = { x = 267, y = y, w = 57, h = bannerH }
     y = y + bannerH + 4
     L.glass = { x = 0, y = y, w = Layout.PORTRAIT_W, h = Picture.H + 2 * GLASS_MARGIN }
     L.picture = { x = 4, y = y + GLASS_MARGIN }
@@ -94,8 +94,8 @@ local function bareLandscape()
     L.glass = { x = (L.w - Layout.PORTRAIT_W) / 2, y = 0, w = Layout.PORTRAIT_W, h = Picture.H + 2 * GLASS_MARGIN }
     L.picture = { x = L.glass.x + GLASS_MARGIN, y = GLASS_MARGIN }
     placeButtons(L, 4, 65, 60, 241, 26, 272, 26)
-    L.buttons.coin1 = { x = 394, y = 241, w = 60, h = 26 }
-    L.buttons.coin5 = { x = 394, y = 272, w = 60, h = 26 }
+    L.buttons.coinSmall = { x = 394, y = 241, w = 60, h = 26 }
+    L.buttons.coinBig = { x = 394, y = 272, w = 60, h = 26 }
     return L
 end
 
@@ -113,8 +113,8 @@ local function barePortrait(height)
     local lowerY = upperY + rowH + gap
     local coinY = lowerY + rowH + gap
     placeButtons(L, 4, 54, 50, upperY, rowH, lowerY, rowH)
-    L.buttons.coin1 = { x = 4, y = coinY, w = 158, h = coinH }
-    L.buttons.coin5 = { x = 166, y = coinY, w = 158, h = coinH }
+    L.buttons.coinSmall = { x = 4, y = coinY, w = 158, h = coinH }
+    L.buttons.coinBig = { x = 166, y = coinY, w = 158, h = coinH }
     L.h = coinY + coinH + 4
     return L
 end

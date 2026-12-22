@@ -10,6 +10,7 @@ local Picture = {
     CARD_Y = 115,
     DECK_X = 5, DECK_Y = 26,
     PAY_X = 118, PAY_Y = 27, PAY_W = 172, PAY_ROW_H = 10,
+    EXTRA_JOKER_Y = 107,           -- LISÄJOKERI, between the pay table and the cards
 }
 
 function Picture.cardX(slot)

@@ -2,6 +2,8 @@
 -- strip. It only shows the values in `view`, which src/ui.lua fills in.
 
 local Picture = require("src.picture")
+local Machines = require("src.machines")
+local Font = require("src.font")
 local Sprites = require("src.sprites")
 
 local Screen = {}
@@ -59,6 +61,9 @@ function Screen:draw(view, x, y)
     love.graphics.rectangle("fill", 0, 0, Picture.W, Picture.H)
 
     if view.payTableVisible then self:drawPayTable(view) end
+    if view.extraJoker and view.time % 1 < 0.7 then
+        self:centredText("LISÄJOKERI", Picture.PAY_X + Picture.PAY_W / 2, Picture.EXTRA_JOKER_Y, C.cyan, self.font)
+    end
     self:drawCards(view.dealer)
     self:drawTopStrip(view)
     self:drawBottomStrip(view)
@@ -73,28 +78,41 @@ function Screen:drawTopStrip(view)
     love.graphics.setColor(C.grey)
     love.graphics.rectangle("fill", 0, 0, Picture.W, Picture.TOP_H)
 
-    local function moneyBox(x, w, label, amount)
+    local unit = self.machine.unit
+    local function moneyBox(x, w, label, value)
         box(x, 5, w, 15, C.blue, C.blueEdge)
         self:text(label, x + 4, 8, C.white, self.font)
-        self:rightText("MK", x + w - 4, 8, C.white, self.font)
-        self:rightText(tostring(amount), x + w - 19, 8, C.white)
+        self:rightText(unit, x + w - 4, 8, C.white, self.font)
+        local amount = Machines.amount(self.machine, value)
+        local room = w - 16 - Font.textWidth(label, false) - Font.textWidth(unit, false)
+        local font = Font.pick(amount, room) == "wide" and self.wideFont or self.font
+        self:rightText(amount, x + w - 8 - Font.textWidth(unit, false), 8, C.white, font)
     end
     moneyBox(10, 94, "PELIT", view.pelit)
     moneyBox(210, 100, "VOITOT", view.voitot)
 
+    local stake = Machines.amount(self.machine, self.machine.stakes[view.bet])
+    if self.machine.decimals then   -- too long for the coin
+        self:text("PANOS", 113, 8, C.blue)
+        self:text(stake, 163, 8, C.blue)
+        self:text(unit, 166 + Font.textWidth(stake, true), 8, C.blue, self.font)
+        return
+    end
     self:text("PANOS", 116, 8, C.blue)
     local cx, cy, radius = 180, 12, 11
     love.graphics.setColor(C.coinEdge)
     love.graphics.circle("fill", cx, cy, radius, 24)
     love.graphics.setColor(C.coin)
     love.graphics.circle("fill", cx, cy, radius - 1, 24)
-    self:centredText(tostring(view.bet), cx + 1, cy - 9, C.black)
+    self:centredText(stake, cx + 1, cy - 9, C.black)
     love.graphics.setColor(C.black)
     love.graphics.draw(self.sprites.coinMk, cx - 5, cy + 2)
 end
 
 function Screen:drawPayTable(view)
     local x, right = Picture.PAY_X, Picture.PAY_X + Picture.PAY_W
+    local unit = self.machine.unit
+    local amountRight = right - Font.textWidth(unit, true) - 8
     for i, entry in ipairs(self.machine.paytable) do
         local y = Picture.PAY_Y + (i - 1) * Picture.PAY_ROW_H
         local colour = C.yellow
@@ -104,8 +122,9 @@ function Screen:drawPayTable(view)
             colour = C.white
         end
         self:text(entry.name, x, y + 1, colour)
-        self:rightText("MK", right, y + 1, colour)
-        self:rightText(entry.pays[view.bet] and tostring(entry.pays[view.bet]) or "-", right - 25, y + 1, colour)
+        self:rightText(unit, right, y + 1, colour)
+        local pays = entry.pays[view.bet]
+        self:rightText(pays and Machines.amount(self.machine, pays) or "-", amountRight, y + 1, colour)
     end
 end
 
@@ -144,9 +163,11 @@ function Screen:drawBottomStrip(view)
     if strip.amount then
         self:text(strip.left, 12, y + 7, C.darkViolet)
         local boxX = 14 + self.wideFont:getWidth(strip.left) + 4
-        box(boxX, y + 3, 40, 16, C.blue, C.blueEdge)
-        self:centredText(tostring(strip.amount), boxX + 20, y + 7, C.white)
-        self:text("MK", boxX + 45, y + 7, C.darkViolet)
+        local amount = Machines.amount(self.machine, strip.amount)
+        local boxW = math.max(40, Font.textWidth(amount, true) + 10)
+        box(boxX, y + 3, boxW, 16, C.blue, C.blueEdge)
+        self:centredText(amount, boxX + boxW / 2, y + 7, C.white)
+        self:text(self.machine.unit, boxX + boxW + 5, y + 7, C.darkViolet)
         if strip.right then self:rightText(strip.right, Picture.W - 14, y + 7, C.darkViolet) end
     elseif strip.message then
         self:centredText(strip.message, Picture.W / 2, y + 7, C.blue)

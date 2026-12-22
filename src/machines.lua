@@ -96,4 +96,9 @@ function Machines.amount(machine, value)
     return string.format("%d,%02d", math.floor(value / 100), value % 100)
 end
 
+-- A round sum, with the unit and without decimals: "5 MK" or "2 €".
+function Machines.roundSum(machine, value)
+    return (machine.decimals and value / 100 or value) .. " " .. machine.unit
+end
+
 return Machines

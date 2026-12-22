@@ -18,6 +18,11 @@ local function newMachine(options, ...)
     return UI.new(game, { suits = {} }, sound, nil, nil, Layout.fit(1120, 720)), game, sound
 end
 
+local function newJokeri(options, ...)
+    options.machine = Machines.jokeri
+    return newMachine(options, ...)
+end
+
 local function run(ui, seconds)
     for _ = 1, seconds * 60 do ui:update(1 / 60) end
 end
@@ -178,9 +183,9 @@ test("ui: out of money the machine asks for coins and takes them", function()
     eq(ui:strip().message, "PUDOTA RAHAA")
     ui:press("jako")
     eq(sound.played.error, 1); eq(game.state, "ready")
-    ui:press("coin1")
+    ui:press("coinSmall")
     eq(ui:strip().message, "PIENENNÄ PANOSTA", "1 mk is not enough for a 3 mk bet")
-    ui:press("coin5")
+    ui:press("coinBig")
     eq(game.pelit, 6); eq(ui:strip().message, nil)
 end)
 
@@ -214,4 +219,74 @@ test("ui: tapping a card holds it, tapping a button presses it", function()
     eq(game.state, "hold")
     ui:clicked(ui.L.picture.x + 30, ui.L.picture.y + 150)
     eq(game.held[1], true)
+end)
+
+---------------------------------------------------------------------------
+-- Jokeripokeri
+
+local function buttonLines(ui, id)
+    for _, button in ipairs(ui:buttonList()) do
+        if button.id == id then return table.concat(button.lines, " ") end
+    end
+end
+
+test("ui: the coin buttons say and insert the machine's own coins", function()
+    local jokeri, euros = newJokeri({}, NOTHING)
+    eq(buttonLines(jokeri, "coinSmall"), "PUDOTA 1 €"); eq(buttonLines(jokeri, "coinBig"), "PUDOTA 2 €")
+    jokeri:press("coinBig"); eq(euros.pelit, 1200)
+    jokeri:press("coinSmall"); eq(euros.pelit, 1300)
+    local kulta = newMachine({}, NOTHING)
+    eq(buttonLines(kulta, "coinSmall"), "PUDOTA 1 MK"); eq(buttonLines(kulta, "coinBig"), "PUDOTA 5 MK")
+end)
+
+test("ui: a red seven keeps the win and says why", function()
+    local ui, game, sound = newJokeri({ bet = 5 }, TWO_PAIR, "7d")
+    dealAndKeep(ui); ui:press("tuplaus"); run(ui, 4)
+    ui:press("suuri")
+    eq(ui:view().voitot, 0, "hidden while the card turns")
+    run(ui, 0.35)
+    eq(sound.played.keep, 1); eq(sound.played.lose, nil); eq(sound.played.bigwin, nil)
+    eq(ui:strip().right, "PUNAINEN 7"); eq(ui:view().congratulation, nil)
+    run(ui, 3)
+    eq(ui:view().voitot, 200); eq(game.state, "ready"); eq(ui:view().payTableVisible, true)
+end)
+
+test("ui: the extra joker sign waits for the cards and stays for its round", function()
+    local ui, _, sound = newJokeri({ bet = 5 }, "Ah Ad Kc 5d 9s Kd Ks", NOTHING)
+    ui:press("jako"); run(ui, 5)
+    for slot = 1, 3 do ui:press(slot) end
+    ui:press("jako"); run(ui, 1.5)
+    eq(ui:view().extraJoker, false, "does not give the hand away")
+    run(ui, 10)
+    eq(ui:view().extraJoker, true); eq(sound.played.joker, 1); eq(sound.played.win, 1)
+    ui:press("voitonmaksu"); run(ui, 3)
+    ui:press("jako"); run(ui, 5); eq(ui:view().extraJoker, true, "during its round")
+    for slot = 1, 5 do ui:press(slot) end
+    ui:press("jako"); run(ui, 10); eq(ui:view().extraJoker, false)
+end)
+
+test("ui: even the main prize counts up in a couple of seconds", function()
+    for _, new in ipairs({ newMachine, newJokeri }) do
+        local ui, game = new({}, NOTHING)
+        game.voitot = game.machine.mainPrize
+        ui:countUp(game.machine.mainPrize)
+        eq(ui:view().voitot, 0, "starts at the old amount")
+        run(ui, 2.5)
+        eq(ui.counting, nil); eq(ui:view().voitot, game.machine.mainPrize)
+    end
+end)
+
+test("ui: paying out euros ends with nothing left", function()
+    local ui, game, sound = newJokeri({ voitot = 340 }, NOTHING)
+    ui:press("voitonmaksu")
+    eq(ui:view().voitot, 340)
+    run(ui, 3)
+    eq(ui:view().voitot, 0); eq(game.voitot, 0); eq(sound.played.payout, 4, "3 coins and the change")
+end)
+
+test("ui: with 40 cents left the machine asks for a smaller bet", function()
+    local ui, game = newJokeri({ pelit = 40, bet = 3 }, NOTHING)
+    eq(ui:strip().message, "PIENENNÄ PANOSTA")
+    game.bet = 2
+    eq(ui:strip().message, nil)
 end)

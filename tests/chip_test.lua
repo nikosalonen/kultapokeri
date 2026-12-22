@@ -71,6 +71,35 @@ test("the bet beeps higher for every mark", function()
     end
 end)
 
+-- The strongest frequency between two moments of an effect.
+local function pitch(samples, from, to)
+    local part, best, found = {}, 0, nil
+    for i = math.floor(from * RATE) + 1, math.min(#samples, math.floor(to * RATE)) do table.insert(part, samples[i]) end
+    for hz = 450, 1150, 10 do
+        local s = strength(part, hz)
+        if s > best then best, found = s, hz end
+    end
+    return found
+end
+
+test("the extra joker and the red seven play rising notes", function()
+    for name, notes in pairs({ joker = 4, keep = 2 }) do
+        local recipe, previous = Effects.LIST[name], 0
+        eq(#recipe.notes, notes, name)
+        local samples = Effects.render(name, RATE)
+        for i, note in ipairs(recipe.notes) do
+            local hz = pitch(samples, note[1], note[1] + 0.08)
+            truthy(hz > previous + 40, name .. " note " .. i .. " is at " .. hz .. " Hz")
+            previous = hz
+        end
+    end
+end)
+
+test("the extra joker sounds together with the win, after its three knocks", function()
+    truthy(Effects.MECHANICAL.joker, "on the second channel")
+    truthy(Effects.LIST.joker.notes[1][1] >= Effects.seconds(Effects.LIST.win))
+end)
+
 test("a won double-up is four pairs of a light and a heavy burst", function()
     local samples = Effects.render("doublewin", RATE)
     for pair = 0, 3 do

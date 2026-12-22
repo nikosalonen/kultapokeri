@@ -1,6 +1,6 @@
 -- Every sound effect, as a recipe for src/chip.lua. In the original, cards,
 -- holds, wins and losses are all bursts of noise with different shapes. Only
--- changing the bet beeps.
+-- changing the bet, the extra joker and a red seven have notes.
 -- Pure Lua, so the shapes can be tested.
 
 local Chip = require("src.chip")
@@ -71,6 +71,9 @@ Effects.LIST = {
             { 0.14, 0.6 }, { 0.17, 0.34 }, { 0.22, 0.15 }, { 0.28, 0.11 }, { 0.36, 0.06 }, { 0.46, 0 },
         } } },
     },
+    -- The extra joker waits for the three knocks of the win.
+    joker = { level = 0.34, notes = { { 0.80, 0.10, 523, 10 }, { 0.89, 0.10, 659, 10 }, { 0.98, 0.10, 784, 10 }, { 1.07, 0.40, 1047, 6 } } },
+    keep = { level = 0.34, notes = { { 0, 0.14, 659, 10 }, { 0.12, 0.40, 784, 6 } } },
     bigwin = { level = 0.46, flutter = 0.45, noise = { { 0, { { 0, 0.2 }, { 1.2, 0.5 }, { 2.95, 1 }, { 3.05, 0 } } } } },
 }
 
@@ -81,8 +84,9 @@ for bet, hz in ipairs(BET_HZ) do
 end
 
 -- Effects made by coins and buttons, not by the chip. They can sound at the
--- same time as the chip's noise.
-Effects.MECHANICAL = { click = true, coin = true, payout = true, tick = true }
+-- same time as the chip's noise. The extra joker is here so that it does not
+-- cut off the win it comes with.
+Effects.MECHANICAL = { click = true, coin = true, payout = true, tick = true, joker = true }
 
 function Effects.seconds(recipe)
     local last = 0

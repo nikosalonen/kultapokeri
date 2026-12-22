@@ -40,6 +40,10 @@ test("amounts read as marks or as euros", function()
     eq(Machines.amount(jokeri, 12340), "123,40")
 end)
 
+test("round sums leave the decimals out", function()
+    eq(Machines.roundSum(kulta, 5), "5 MK"); eq(Machines.roundSum(jokeri, 200), "2 €")
+end)
+
 test("the default machine is Jokeripokeri", function()
     eq(Machines[Machines.DEFAULT], jokeri)
 end)

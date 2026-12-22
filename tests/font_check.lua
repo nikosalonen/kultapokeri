@@ -8,7 +8,7 @@ local required = {}
 for c in ("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,:;-+=!?/()'\"%*<>#"):gmatch(".") do
   required[#required + 1] = c
 end
-for _, c in ipairs({ "Ä", "Ö", "Å" }) do required[#required + 1] = c end
+for _, c in ipairs({ "Ä", "Ö", "Å", "€" }) do required[#required + 1] = c end
 
 for _, c in ipairs(required) do
   if not font.glyphs[c] then fail("missing glyph '" .. c .. "'") end

@@ -75,6 +75,7 @@ M.glyphs = {
   ["*"] = { ".....", ".....", "#.#.#", ".###.", "#####", ".###.", "#.#.#", "....." },
   ["<"] = { "....", "....", "..#.", ".#..", "#...", ".#..", "..#.", "...." },
   [">"] = { "....", "....", "#...", ".#..", "..#.", ".#..", "#...", "...." },
+  ["€"] = plain("..###", ".#...", "####.", ".#...", "####.", ".#...", "..###"),
   ["#"] = { ".....", ".#.#.", "#####", ".#.#.", "#####", ".#.#.", ".....", "....." },
 }
 
@@ -84,7 +85,7 @@ for c in ("ABCDEFGHIJKLMNOPQRSTUVWXYZ"):gmatch(".") do ORDER[#ORDER + 1] = c end
 for _, c in ipairs({ "Ä", "Ö", "Å" }) do ORDER[#ORDER + 1] = c end
 for c in ("0123456789"):gmatch(".") do ORDER[#ORDER + 1] = c end
 for _, c in ipairs({ " ", ".", ",", ":", ";", "-", "+", "=", "!", "?", "/",
-                     "(", ")", "'", '"', "%", "*", "<", ">", "#" }) do
+                     "(", ")", "'", '"', "%", "*", "<", ">", "#", "€" }) do
   ORDER[#ORDER + 1] = c
 end
 M.order = ORDER
@@ -122,6 +123,21 @@ local function widen(rows)
   return wide
 end
 M.widen = widen
+
+-- Width in pixels, with the one-pixel gaps between the letters.
+function M.textWidth(text, wide)
+  local width = 0
+  for c in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do   -- one UTF-8 letter at a time
+    local rows = M.glyphs[c]
+    width = width + #(wide and widen(rows) or rows)[1] + 1
+  end
+  return math.max(0, width - 1)
+end
+
+-- The style for a text that has `room` pixels: "wide" if that fits, else "normal".
+function M.pick(text, room)
+  return M.textWidth(text, true) <= room and "wide" or "normal"
+end
 
 -- options.wide: the wide style.
 function M.build(options)
