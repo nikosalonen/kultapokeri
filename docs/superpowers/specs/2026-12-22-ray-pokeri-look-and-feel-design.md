@@ -63,7 +63,7 @@ Pixel art, exact colours, sound design, phone layout. Old saves are converted: p
 Measured with spectrograms from two videos: the [1986 machine](https://www.youtube.com/watch?v=x6KpbXeYwVg) and
 RAY's [1990 casino model](https://www.youtube.com/watch?v=ewb0UNQMW-k), which shows won double-ups.
 
-- Cards, holds, wins and losses are all bursts of noise. Only the music has notes.
+- Cards, holds, wins and losses are all bursts of noise. Only the music and the bet button have notes.
 - The speaker is loudest around 1300 Hz, has a hole near 4000 Hz and a small bump at 5000 Hz.
 - Shuffle: four swishes, 0.26 s apart. Hold: a sharp burst of 0.11 s.
 - An exciting last card: pairs of knocks, 0.85 s apart.
@@ -72,4 +72,7 @@ RAY's [1990 casino model](https://www.youtube.com/watch?v=ewb0UNQMW-k), which sh
 - The music has plucked square waves, a buzzing bass near 60 Hz and noise drums. A quiet oom-pah plays while a
   win waits, at 0.30 s per note. The double-up tune plays at 0.195, 0.17 and 0.14 s per note, faster each round.
 
-Our own choices: both melodies (the original's are not copied), the coin, payout, bet, error and count-up sounds.
+The bet button beeps one step higher for every mark, from 1 to 5. No recording of it was found: this is how a player
+of the original remembers it, and the exact notes (523 to 784 Hz) are ours.
+
+Our own choices: both melodies (the original's are not copied), the coin, payout, error and count-up sounds.

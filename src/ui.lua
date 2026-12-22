@@ -230,9 +230,10 @@ function UI:press(id)
     elseif id == "jako" then
         if state == "hold" then self:drawFromDeck() elseif state == "ready" then self:deal() end
     elseif id == "panos" then
-        if self.game:changeBet() then
+        local event = self.game:changeBet()
+        if event then
             self.highlight = nil
-            self.sound:play("bet")
+            self.sound:play("bet" .. event.bet)
         end
     elseif id == "tuplaus" then
         self:startDouble()

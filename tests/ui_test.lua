@@ -40,6 +40,17 @@ test("ui: pressing JAKO while cards move speeds them up and does not draw", func
     eq(game.pelit, 17, "one bet taken")
 end)
 
+test("ui: PANOS plays the beep of the new bet", function()
+    local ui, game, sound = newMachine({ bet = 3 }, NOTHING)
+    for _, bet in ipairs({ 4, 5, 1, 2, 3 }) do
+        ui:press("panos")
+        eq(game.bet, bet)
+        eq(sound.played["bet" .. bet], 1, "beep of bet " .. bet)
+    end
+    ui:press("jako"); run(ui, 5); ui:press("panos")
+    eq(sound.played.bet4, 1, "silent in the middle of a hand")
+end)
+
 test("ui: a card can be held as soon as it shows its face, not before", function()
     local ui, game = newMachine({}, NOTHING)
     ui:press("jako"); run(ui, 1.9)

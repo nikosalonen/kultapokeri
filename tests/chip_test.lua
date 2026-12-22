@@ -58,6 +58,19 @@ for name, recipe in pairs(Effects.LIST) do
     end)
 end
 
+test("the bet beeps higher for every mark", function()
+    local previous = 0
+    for bet = 1, 5 do
+        local samples, best, pitch = Effects.render("bet" .. bet, RATE), 0, nil
+        for hz = 450, 900, 5 do
+            local s = strength(samples, hz)
+            if s > best then best, pitch = s, hz end
+        end
+        truthy(pitch > previous + 20, "bet " .. bet .. " is at " .. pitch .. " Hz")
+        previous = pitch
+    end
+end)
+
 test("a won double-up is four pairs of a light and a heavy burst", function()
     local samples = Effects.render("doublewin", RATE)
     for pair = 0, 3 do
