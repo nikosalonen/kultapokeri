@@ -34,6 +34,13 @@ for c in ("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"):gmatch(".") do
   if rows and rows[1]:find("#") then fail("'" .. c .. "' row 1 is not blank") end
 end
 
+for c, rows in pairs(font.glyphs) do
+  local wide = font.widen(rows)
+  for i, row in ipairs(wide) do
+    if #row ~= #wide[1] then fail("wide '" .. c .. "' row " .. i .. " has a different length") end
+  end
+end
+
 if failures > 0 then os.exit(1) end
 print("font OK: " .. count .. " glyphs")
 os.exit(0)

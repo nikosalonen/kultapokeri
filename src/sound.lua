@@ -1,11 +1,12 @@
--- Beeps and jingles synthesised at startup, in the style of a 90s machine's
--- square-wave sound chip. No audio files needed.
+-- Beeps and jingles synthesised at startup, in the style of the original
+-- machine's sound chip. It could play only one voice at a time, so a new sound
+-- always cuts off the one before it. No audio files needed.
 
 local Music = require("src.music")
 
 local RATE = 22050
 local VOLUME = 0.22
-local MUSIC_VOLUME = 0.75   -- music sits a little under the effects
+local MUSIC_VOLUME = 0.8   -- music sits a little under the effects
 
 local function square(freq, t)
     return (t * freq) % 1 < 0.5 and 1 or -1
@@ -46,21 +47,31 @@ local function melody(notes)
     end)
 end
 
-local function sweep(fromFreq, toFreq, duration)
-    local phase, lastT = 0, 0
-    return render(duration, function(t, length)
-        local freq = fromFreq + (toFreq - fromFreq) * (t / length)
-        phase = phase + freq * (t - lastT)
-        lastT = t
-        return ((phase % 1) < 0.5 and 1 or -1) * (1 - t / length)
+-- A steady, quiet tick for the slow turn of the last card.
+local function ticking(duration)
+    return render(duration, function(t)
+        local beat = (t * 9) % 1
+        if beat > 0.12 then return 0 end
+        return square(330 + 110 * (t / duration), t) * 0.6
     end)
 end
 
-local function drumRoll(duration)
+-- Noise that fades out: cards rustling. A longer hold makes rougher noise.
+local function rustle(duration, hold, decay)
+    local value, left = 0, 0
     return render(duration, function(t)
-        local beat = (t * 22) % 1
-        if beat > 0.4 then return 0 end
-        return square(180 + 400 * (t / duration), t) * (1 - beat / 0.4)
+        if left <= 0 then
+            value, left = love.math.random() * 2 - 1, hold
+        end
+        left = left - 1
+        return value * math.exp(-t * decay)
+    end)
+end
+
+-- A coin hitting metal: two high tones that do not fit together.
+local function clink(duration, decay)
+    return render(duration, function(t)
+        return (square(2490, t) + square(3730, t)) * 0.5 * math.exp(-t * decay)
     end)
 end
 
@@ -78,22 +89,28 @@ Sound.__index = Sound
 function Sound.new()
     local self = setmetatable({ muted = false, sources = {} }, Sound)
     local buffers = {
-        click = blip(1100, 0.03, 60),
+        -- cards
+        shuffle = rustle(0.13, 2, 22),
+        drop = rustle(0.05, 6, 70),
+        flip = blip(1100, 0.03, 60),
+        discard = rustle(0.10, 4, 35),
+        suspense = ticking(2.3),
+        -- buttons and money
         hold = blip(740, 0.07, 25),
         release = blip(494, 0.07, 25),
         bet = blip(988, 0.06, 30),
-        tick = blip(1760, 0.02, 80),
         error = blip(160, 0.20, 8),
-        coin = melody({ { 1568, 0.06 }, { 2093, 0.16 } }),
+        coin = clink(0.30, 14),
+        payout = clink(0.09, 40),
+        tick = blip(1760, 0.02, 80),
+        -- results
         win = melody({ { 523, 0.07 }, { 659, 0.07 }, { 784, 0.07 }, { 1047, 0.18 } }),
         bigwin = melody({
             { 523, 0.08 }, { 659, 0.08 }, { 784, 0.08 }, { 1047, 0.08 },
             { 784, 0.08 }, { 1047, 0.08 }, { 1319, 0.08 }, { 1568, 0.35 },
         }),
-        doubleStart = melody({ { 880, 0.05 }, { 1175, 0.08 } }),
         doublewin = melody({ { 784, 0.06 }, { 988, 0.06 }, { 1175, 0.06 }, { 1568, 0.20 } }),
-        lose = sweep(440, 90, 0.5),
-        suspense = drumRoll(0.7),
+        lose = blip(150, 0.28, 3),
     }
     for name, buffer in pairs(buffers) do
         self.sources[name] = love.audio.newSource(buffer, "static")
@@ -105,25 +122,26 @@ function Sound.new()
 end
 
 -- Keeps the looping music playing while `on` is true. Call it every frame.
+-- The music waits while an effect is sounding.
 function Sound:setMusic(on)
-    local playing = self.music:isPlaying()
-    if on and not self.muted then
-        if not playing then self.music:play() end
-    elseif playing then
+    if not on or self.muted then
         self.music:stop()   -- also rewinds, so it starts from the top next time
+    elseif not self.music:isPlaying() and not (self.voice and self.voice:isPlaying()) then
+        self.music:play()
     end
 end
 
 function Sound:play(name)
     if self.muted then return end
-    local source = self.sources[name]
-    if source then
-        source:clone():play()
-    end
+    if self.voice then self.voice:stop() end
+    self.music:pause()
+    self.voice = self.sources[name]
+    self.voice:play()
 end
 
 function Sound:toggleMute()
     self.muted = not self.muted
+    if self.muted and self.voice then self.voice:stop() end
 end
 
 return Sound

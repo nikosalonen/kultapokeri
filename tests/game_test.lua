@@ -10,52 +10,79 @@ local function decks(...)
     end
 end
 
--- Deals the prepared two-pair hand and holds all five cards, so the draw keeps it.
+local function newGame(options, bet)
+    options = options or {}
+    options.pelit = options.pelit or 20
+    local game = Game.new(options)
+    game.bet = bet or game.bet
+    return game
+end
+
+-- Deals the first prepared deck and holds all five cards, so the draw keeps it.
 local function dealAndKeep(game)
     game:deal()
     for i = 1, 5 do game:toggleHold(i) end
     return game:draw()
 end
 
-local function newGame(options)
-    options = options or {}
-    options.credits = options.credits or 2000
-    return Game.new(options)
-end
+local TWO_PAIR = "Ah Ad Kc Kd 9s"      -- pays 3 at a 1 mk bet
+local FULL_HOUSE = "Ah Ad Kc Kd Ks"    -- pays 10 x bet
+local NOTHING = "2c 5d 9h Ks 7c"
 
 test("deal takes the bet and deals five cards", function()
-    local game = newGame({ deckSource = decks("2c 3d 4h 5s 7c 8d 9h") })
-    game.betIndex = #Game.BETS
-    local event = game:deal()
-    eq(event.type, "deal")
-    eq(game.credits, 2000 - Game.BETS[#Game.BETS], "credits")
+    local game = newGame({ deckSource = decks(NOTHING) }, 5)
+    eq(game:deal().type, "deal")
+    eq(game.pelit, 15, "pelit")
     eq(#game.hand, 5, "cards")
     eq(game.state, "hold")
 end)
 
-test("deal is refused without enough credits", function()
-    local game = newGame({ credits = 10 })
+test("deal is refused without enough money", function()
+    local game = newGame({ pelit = 2 }, 3)
     eq(game:deal(), nil)
     eq(game.state, "ready")
 end)
 
-test("bet cycles through the levels and wraps around", function()
-    local game = newGame()
-    game.betIndex = 1
-    for i = 2, #Game.BETS do
+test("a bet uses PELIT first and takes the rest from VOITOT", function()
+    local game = newGame({ pelit = 1, voitot = 2, deckSource = decks(NOTHING) }, 3)
+    eq(game:deal().type, "deal")
+    eq(game.pelit, 0); eq(game.voitot, 0)
+end)
+
+test("a bet leaves VOITOT alone while PELIT covers it", function()
+    local game = newGame({ pelit = 5, voitot = 7, deckSource = decks(NOTHING) }, 3)
+    game:deal()
+    eq(game.pelit, 2); eq(game.voitot, 7)
+end)
+
+test("the joker is in the deck only from a 3 mk bet up", function()
+    for bet = 1, 5 do
+        local withJoker
+        local game = newGame({ deckSource = function(joker)
+            withJoker = joker
+            return hand(NOTHING)
+        end }, bet)
+        game:deal()
+        eq(withJoker, bet >= 3, "bet " .. bet)
+    end
+end)
+
+test("bet goes from 1 to 5 mk and wraps around", function()
+    local game = newGame(nil, 1)
+    for expected = 2, 5 do
         game:changeBet()
-        eq(game:bet(), Game.BETS[i])
+        eq(game.bet, expected)
     end
     game:changeBet()
-    eq(game:bet(), Game.BETS[1], "wrapped")
+    eq(game.bet, 1, "wrapped")
 end)
 
 test("bet cannot change in the middle of a hand", function()
-    local game = newGame({ deckSource = decks("2c 3d 4h 5s 7c") })
+    local game = newGame({ deckSource = decks(NOTHING) })
     game:deal()
-    local before = game.betIndex
+    local before = game.bet
     eq(game:changeBet(), nil)
-    eq(game.betIndex, before)
+    eq(game.bet, before)
 end)
 
 test("draw replaces only the cards that are not held", function()
@@ -64,14 +91,13 @@ test("draw replaces only the cards that are not held", function()
     game:toggleHold(1)
     game:toggleHold(2)
     local event = game:draw()
-    eq(event.type, "draw")
     eq(#event.replaced, 3, "replaced count")
     eq(game.hand[1].rank, 14); eq(game.hand[2].rank, 14)
     eq(game.hand[3].rank, 13); eq(game.hand[4].rank, 13); eq(game.hand[5].rank, 5)
 end)
 
 test("toggling hold twice releases the card", function()
-    local game = newGame({ deckSource = decks("2c 3d 4h 5s 7c") })
+    local game = newGame({ deckSource = decks(NOTHING) })
     game:deal()
     game:toggleHold(3)
     game:toggleHold(3)
@@ -79,81 +105,94 @@ test("toggling hold twice releases the card", function()
 end)
 
 test("a winning draw leaves the win pending", function()
-    local game = newGame({ deckSource = decks("Ah Ad 2c 3d 9s Kh Ks 5c") })
-    game.betIndex = 1
-    game:deal()
-    game:toggleHold(1); game:toggleHold(2)
-    local event = game:draw()
+    local game = newGame({ deckSource = decks(TWO_PAIR) }, 1)
+    local event = dealAndKeep(game)
     eq(event.handId, "two_pair")
-    eq(game.win, Game.BETS[1], "win")
+    eq(event.collected, false)
+    eq(game.win, 3, "win")
     eq(game.state, "won")
 end)
 
 test("a losing draw goes back to ready", function()
-    local game = newGame({ deckSource = decks("2c 3d 4h 5s 9c Jd Qh Ks 6d 8h") })
-    game:deal()
-    local event = game:draw()
-    eq(event.handId, nil)
+    local game = newGame({ deckSource = decks(NOTHING) })
+    eq(dealAndKeep(game).handId, nil)
     eq(game.win, 0)
     eq(game.state, "ready")
 end)
 
-test("collect moves the win to credits", function()
-    local game = newGame({ deckSource = decks("Ah Ad Kc Kd 9s") })
-    game.betIndex = 1
+test("a win of 50 mk can be doubled, a bigger one goes straight to VOITOT", function()
+    local fifty = newGame({ deckSource = decks(FULL_HOUSE) }, 5)
+    eq(dealAndKeep(fifty).collected, false)
+    eq(fifty.win, 50); eq(fifty.state, "won")
+
+    local sixty = newGame({ deckSource = decks("Ah Ad Ac As Ks") }, 4)
+    local event = dealAndKeep(sixty)
+    eq(event.win, 60); eq(event.collected, true)
+    eq(sixty.voitot, 60); eq(sixty.win, 0); eq(sixty.state, "ready")
+end)
+
+test("collect moves the win to VOITOT, not to PELIT", function()
+    local game = newGame({ deckSource = decks(TWO_PAIR) }, 1)
     dealAndKeep(game)
-    local before = game.credits
-    local event = game:collect()
-    eq(event.amount, Game.BETS[1])
-    eq(game.credits, before + Game.BETS[1])
-    eq(game.win, 0)
-    eq(game.state, "ready")
+    eq(game:collect().amount, 3)
+    eq(game.voitot, 3); eq(game.pelit, 19)
+    eq(game.win, 0); eq(game.state, "ready")
 end)
 
 test("double-up win doubles the pending win", function()
-    local game = newGame({ deckSource = decks("Ah Ad Kc Kd 9s", "Kh 2c") })
-    game.betIndex = 1
+    local game = newGame({ deckSource = decks(TWO_PAIR, "Kh 2c") }, 1)
     dealAndKeep(game)
     game:startDouble()
     eq(game.state, "double")
     local event = game:guess("big")
-    eq(event.won, true)
-    eq(event.card.rank, 13)
-    eq(game.win, Game.BETS[1] * 2)
+    eq(event.won, true); eq(event.card.rank, 13); eq(event.collected, false)
+    eq(game.win, 6)
     eq(game.state, "won")
+end)
+
+test("doubling past 50 mk ends the double-up and collects the win", function()
+    local game = newGame({ deckSource = decks(FULL_HOUSE, "2c") }, 5)
+    dealAndKeep(game)
+    game:startDouble()
+    local event = game:guess("small")
+    eq(event.win, 100); eq(event.collected, true)
+    eq(game.voitot, 100); eq(game.state, "ready")
 end)
 
 test("double-up loss clears the win", function()
-    local game = newGame({ deckSource = decks("Ah Ad Kc Kd 9s", "3h") })
+    local game = newGame({ voitot = 4, deckSource = decks(TWO_PAIR, "3h") }, 1)
     dealAndKeep(game)
     game:startDouble()
-    local before = game.credits
     local event = game:guess("big")
-    eq(event.won, false)
-    eq(game.win, 0)
-    eq(game.credits, before, "credits unchanged")
+    eq(event.won, false); eq(event.collected, false)
+    eq(game.win, 0); eq(game.voitot, 4)
     eq(game.state, "ready")
 end)
 
-test("double-up cards are remembered, newest last", function()
-    local game = newGame({ deckSource = decks("Ah Ad Kc Kd 9s", "Kh", "Qs") })
+test("once TUPLAUS is pressed the win cannot be collected any more", function()
+    local game = newGame({ deckSource = decks(TWO_PAIR) }, 1)
     dealAndKeep(game)
-    game:startDouble(); game:guess("big")
-    game:startDouble(); game:guess("big")
-    eq(#game.doubleHistory, 2)
-    eq(game.doubleHistory[2].rank, 12)
+    game:startDouble()
+    eq(game:collect(), nil)
+    eq(game.state, "double")
 end)
 
-test("double-up is refused once the win reaches the limit", function()
-    local game = newGame({ deckSource = decks("Ah Ad Kc Kd 9s") })
-    dealAndKeep(game)
-    game.win = Game.DOUBLE_LIMIT
-    eq(game:startDouble(), nil)
-    eq(game.state, "won")
+test("pay out empties VOITOT and leaves PELIT", function()
+    local game = newGame({ pelit = 5, voitot = 30 })
+    eq(game:payOut().amount, 30)
+    eq(game.voitot, 0); eq(game.pelit, 5)
+    eq(game:payOut(), nil, "nothing left to pay")
 end)
 
-test("inserting a coin adds credits", function()
-    local game = newGame()
-    game:insertCoin()
-    eq(game.credits, 2000 + Game.COIN)
+test("wins cannot be paid out in the middle of a hand", function()
+    local game = newGame({ voitot = 30, deckSource = decks(NOTHING) })
+    game:deal()
+    eq(game:payOut(), nil)
+    eq(game.voitot, 30)
+end)
+
+test("coins go to PELIT", function()
+    local game = newGame({ pelit = 0 })
+    game:insertCoin(1); game:insertCoin(5)
+    eq(game.pelit, 6); eq(game.voitot, 0)
 end)

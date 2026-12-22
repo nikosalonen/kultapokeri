@@ -1,25 +1,24 @@
 -- Builds every card image once at startup from the pixel grids in sprite_data.
 local data = require("src.sprite_data")
 local poker = require("src.poker")
+local Picture = require("src.picture")
 
 local M = {}
 
-M.CARD_W, M.CARD_H = 51, 71
-M.MINI_W, M.MINI_H = 17, 23
+M.CARD_W, M.CARD_H = Picture.CARD_W, Picture.CARD_H
 
-local RED = { 0.84, 0.04, 0.04 }
-local BLACK = { 0.08, 0.08, 0.10 }
+local RED = { 0.84, 0.05, 0.12 }
+local BLACK = { 0.06, 0.06, 0.09 }
 M.SUIT_COLOURS = { h = RED, d = RED, c = BLACK, s = BLACK }
 
-local CLOTHING = {
-    red = { c = { 0.80, 0.08, 0.08 }, d = { 0.50, 0.02, 0.02 } },
-    blue = { c = { 0.10, 0.25, 0.80 }, d = { 0.03, 0.10, 0.45 } },
-}
+local PAPER = { 0.97, 0.97, 0.98 }
+local PANEL = { 0.97, 0.94, 0.62 }
+local BACK_RED = { 0.70, 0.06, 0.16 }
 
-local FACE_FILL = { 1.00, 0.97, 0.84 }
-local GOLD = { 0.95, 0.72, 0.10 }
+-- The pale yellow panel in the middle of every card.
+local PANEL_X, PANEL_Y, PANEL_W, PANEL_H = 13, 20, 25, 46
+
 local RANK_TEXT = { [11] = "J", [12] = "Q", [13] = "K", [14] = "A" }
-local FACE_NAME = { [11] = "J", [12] = "Q", [13] = "K" }
 
 function M.rankText(rank)
     return RANK_TEXT[rank] or tostring(rank)
@@ -54,17 +53,14 @@ local function maskImage(rows)
     return gridImage(rows, function(c) return c == "#" and WHITE or nil end)
 end
 
-local function faceImage(rows, clothing)
-    return gridImage(rows, function(c)
-        if c == "." then return nil end
-        if clothing and clothing[c] then return clothing[c] end
-        return data.FACE_COLOURS[c]
-    end)
+local function colourImage(rows)
+    return gridImage(rows, function(c) return data.FACE_COLOURS[c] end)
 end
 
--- Rounded card outline. kind is "face" (white) or "back" (red lattice).
-local function cardShape(width, height, kind)
-    local radius = 3
+-- Fills a rounded card shape. colourAt(x, y, margin) gives the colour of a
+-- pixel; margin is its distance from the nearest edge.
+local function cardShape(colourAt)
+    local width, height, radius = M.CARD_W, M.CARD_H, 4
     local function inside(x, y)
         if x < 0 or y < 0 or x >= width or y >= height then return false end
         local cx = math.max(radius, math.min(width - 1 - radius, x))
@@ -72,166 +68,174 @@ local function cardShape(width, height, kind)
         local dx, dy = x - cx, y - cy
         return dx * dx + dy * dy <= radius * radius + 2.4
     end
-
     local pixels = love.image.newImageData(width, height)
     for y = 0, height - 1 do
         for x = 0, width - 1 do
             if inside(x, y) then
                 local edge = not (inside(x - 1, y) and inside(x + 1, y) and inside(x, y - 1) and inside(x, y + 1))
-                local r, g, b = 0.98, 0.98, 0.95
-                if edge then
-                    r, g, b = 0.22, 0.22, 0.28
-                elseif kind == "back" then
-                    local margin = math.min(x, y, width - 1 - x, height - 1 - y)
-                    if margin == 3 then
-                        r, g, b = 0.45, 0.00, 0.00
-                    elseif margin > 3 then
-                        local lattice = (x + y) % 5 == 0 or (x - y) % 5 == 0
-                        if lattice then
-                            r, g, b = 1.00, 0.55, 0.45
-                        else
-                            r, g, b = 0.70, 0.04, 0.04
-                        end
-                    end
-                end
-                pixels:setPixel(x, y, r, g, b, 1)
+                local margin = math.min(x, y, width - 1 - x, height - 1 - y)
+                local colour = edge and { 0.45, 0.45, 0.50 } or colourAt(x, y, margin)
+                pixels:setPixel(x, y, colour[1], colour[2], colour[3], 1)
             end
         end
     end
     return pixels
 end
 
--- Pip centres for number cards (card is 51x71, centre 25,35).
-local L, MID, R = 15, 25, 35
-local PIP_LAYOUTS = {
-    [2] = { { MID, 14 }, { MID, 56 } },
-    [3] = { { MID, 14 }, { MID, 35 }, { MID, 56 } },
-    [4] = { { L, 14 }, { R, 14 }, { L, 56 }, { R, 56 } },
-    [5] = { { L, 14 }, { R, 14 }, { MID, 35 }, { L, 56 }, { R, 56 } },
-    [6] = { { L, 14 }, { R, 14 }, { L, 35 }, { R, 35 }, { L, 56 }, { R, 56 } },
-    [7] = { { L, 14 }, { R, 14 }, { MID, 24 }, { L, 35 }, { R, 35 }, { L, 56 }, { R, 56 } },
-    [8] = { { L, 14 }, { R, 14 }, { MID, 24 }, { L, 35 }, { R, 35 }, { MID, 46 }, { L, 56 }, { R, 56 } },
-    [9] = { { L, 14 }, { R, 14 }, { L, 28 }, { R, 28 }, { MID, 35 }, { L, 42 }, { R, 42 }, { L, 56 }, { R, 56 } },
-    [10] = { { L, 14 }, { R, 14 }, { MID, 21 }, { L, 28 }, { R, 28 }, { L, 42 }, { R, 42 }, { MID, 49 }, { L, 56 }, { R, 56 } },
-}
-
-local function pixelFrame(x, y, w, h)
-    love.graphics.rectangle("fill", x, y, w, 1)
-    love.graphics.rectangle("fill", x, y + h - 1, w, 1)
-    love.graphics.rectangle("fill", x, y, 1, h)
-    love.graphics.rectangle("fill", x + w - 1, y, 1, h)
+-- Red back: white border, thin red frame, a band of white triangles, and a
+-- light window in the middle with a red diamond.
+local function backColour(x, y, margin)
+    if margin < 4 or margin == 5 then return PAPER end
+    if margin == 4 or margin == 6 then return BACK_RED end
+    local dx, dy = math.abs(x - (M.CARD_W - 1) / 2), math.abs(y - (M.CARD_H - 1) / 2)
+    if dx <= 9 and dy <= 18 then
+        if dx > 8 or dy > 17 then return PAPER end
+        if dx > 7 or dy > 16 then return BACK_RED end
+        local diamond = dx / 5 + dy / 8.5
+        if diamond <= 1 and diamond > 0.35 then return BACK_RED end
+        return { 0.86, 0.84, 0.88 }
+    end
+    if (x + y) % 11 == 0 or (x - y) % 11 == 0 then return { 0.96, 0.80, 0.84 } end
+    return BACK_RED
 end
 
-local function drawPortrait(art, suitColour, cornerSuit)
-    love.graphics.setColor(FACE_FILL)
-    love.graphics.rectangle("fill", 12, 17, 27, 37)
-    love.graphics.setColor(suitColour)
-    pixelFrame(12, 17, 27, 37)
-    love.graphics.setColor(1, 1, 1)
-    love.graphics.draw(art, 14, 25)
-    if cornerSuit then
-        love.graphics.setColor(suitColour)
-        love.graphics.draw(cornerSuit, 14, 19)
+-- Pip centres. The panel's middle is 25, 42.5.
+local L, MID, R = 18, 25, 32
+local TOP, UPPER, LOWER, BOTTOM = 26, 37, 48, 59
+local CENTRE = 42
+local PIP_LAYOUTS = {
+    [2] = { { MID, TOP }, { MID, BOTTOM } },
+    [3] = { { MID, TOP }, { MID, CENTRE }, { MID, BOTTOM } },
+    [4] = { { L, TOP }, { R, TOP }, { L, BOTTOM }, { R, BOTTOM } },
+    [5] = { { L, TOP }, { R, TOP }, { MID, CENTRE }, { L, BOTTOM }, { R, BOTTOM } },
+    [6] = { { L, TOP }, { R, TOP }, { L, CENTRE }, { R, CENTRE }, { L, BOTTOM }, { R, BOTTOM } },
+    [7] = { { L, TOP }, { R, TOP }, { MID, 34 }, { L, CENTRE }, { R, CENTRE }, { L, BOTTOM }, { R, BOTTOM } },
+    [8] = { { L, TOP }, { R, TOP }, { MID, 34 }, { L, CENTRE }, { R, CENTRE }, { MID, 51 }, { L, BOTTOM }, { R, BOTTOM } },
+    [9] = { { L, TOP }, { R, TOP }, { L, UPPER }, { R, UPPER }, { MID, CENTRE },
+            { L, LOWER }, { R, LOWER }, { L, BOTTOM }, { R, BOTTOM } },
+    [10] = { { L, TOP }, { R, TOP }, { MID, 31 }, { L, UPPER }, { R, UPPER },
+             { L, LOWER }, { R, LOWER }, { MID, 54 }, { L, BOTTOM }, { R, BOTTOM } },
+    [14] = { { MID, CENTRE } },
+}
+
+local function drawPips(rank, pip)
+    for _, centre in ipairs(PIP_LAYOUTS[rank]) do
+        local cx, cy = centre[1], centre[2]
+        if cy > CENTRE then
+            love.graphics.draw(pip, cx - 3, cy + 4, 0, 1, -1)   -- upside down
+        else
+            love.graphics.draw(pip, cx - 3, cy - 3)
+        end
     end
+end
+
+-- The same corner is drawn twice: at the top left, and upside down at the
+-- bottom right.
+local function drawCorners(drawCorner)
+    drawCorner()
+    love.graphics.push()
+    love.graphics.translate(M.CARD_W, M.CARD_H)
+    love.graphics.rotate(math.pi)
+    drawCorner()
+    love.graphics.pop()
+end
+
+local function drawPanel()
+    love.graphics.setColor(0.10, 0.10, 0.12)
+    love.graphics.rectangle("fill", PANEL_X, PANEL_Y, PANEL_W, PANEL_H)
+    love.graphics.setColor(PANEL)
+    love.graphics.rectangle("fill", PANEL_X + 1, PANEL_Y + 1, PANEL_W - 2, PANEL_H - 2)
 end
 
 local function renderCard(card, ctx)
-    local W, H = M.CARD_W, M.CARD_H
-    local canvas = love.graphics.newCanvas(W, H)
+    local canvas = love.graphics.newCanvas(M.CARD_W, M.CARD_H)
+    canvas:setFilter("nearest", "nearest")
     love.graphics.push("all")
     love.graphics.setCanvas(canvas)
     love.graphics.clear(0, 0, 0, 0)
     love.graphics.origin()
-    love.graphics.setFont(ctx.font)
     love.graphics.setColor(1, 1, 1)
-    love.graphics.draw(ctx.faceBase, 0, 0)
+    love.graphics.draw(ctx.face, 0, 0)
+    drawPanel()
 
     if card.joker then
-        love.graphics.setColor(RED)
-        love.graphics.draw(ctx.star, 3, 3)
-        love.graphics.draw(ctx.star, W - 3, H - 3, math.pi)
-        local letters = { "J", "O", "K", "E", "R", "I" }
-        for i, letter in ipairs(letters) do
-            love.graphics.print(letter, 3, 9 + (i - 1) * 8)
-            love.graphics.print(letter, W - 3, H - 9 - (i - 1) * 8, math.pi)
-        end
-        drawPortrait(ctx.joker, GOLD, nil)
-    else
-        local colour = M.SUIT_COLOURS[card.suit]
-        local text = M.rankText(card.rank)
-        local cornerSuit = ctx.corner[card.suit]
-        love.graphics.setColor(colour)
-        love.graphics.print(text, 3, 2)
-        love.graphics.draw(cornerSuit, 3, 12)
-        love.graphics.print(text, W - 3, H - 2, math.pi)
-        love.graphics.draw(cornerSuit, W - 3, H - 12, math.pi)
-
-        local pip = ctx.pip[card.suit]
-        if card.rank <= 10 then
-            for _, centre in ipairs(PIP_LAYOUTS[card.rank]) do
-                local cx, cy = centre[1], centre[2]
-                if cy > 35 then
-                    love.graphics.draw(pip, cx - 3, cy + 4, 0, 1, -1)
-                else
-                    love.graphics.draw(pip, cx - 3, cy - 3)
-                end
+        love.graphics.setColor(1, 1, 1)
+        love.graphics.draw(ctx.joker, PANEL_X + 2, PANEL_Y + 1)
+        love.graphics.setFont(ctx.font)
+        drawCorners(function()
+            for i, letter in ipairs({ "J", "O", "K", "E", "R", "I" }) do
+                love.graphics.setColor(i % 2 == 1 and RED or data.FACE_COLOURS.g)
+                love.graphics.print(letter, 5, 4 + (i - 1) * 9)
             end
-        elseif card.rank == 14 then
-            love.graphics.draw(pip, 15, 25, 0, 3, 3)
-        else
-            local clothing = (card.suit == "h" or card.suit == "d") and "red" or "blue"
-            drawPortrait(ctx.faces[clothing][FACE_NAME[card.rank]], colour, cornerSuit)
-        end
-    end
-
-    love.graphics.pop()
-    return canvas
-end
-
-local function renderMini(card, ctx)
-    local canvas = love.graphics.newCanvas(M.MINI_W, M.MINI_H)
-    love.graphics.push("all")
-    love.graphics.setCanvas(canvas)
-    love.graphics.clear(0, 0, 0, 0)
-    love.graphics.origin()
-    love.graphics.setFont(ctx.font)
-    love.graphics.setColor(1, 1, 1)
-    love.graphics.draw(ctx.miniBase, 0, 0)
-    if card.joker then
-        love.graphics.setColor(RED)
-        love.graphics.draw(ctx.star, 4, 7, 0, 2, 2)
+        end)
     else
-        love.graphics.setColor(M.SUIT_COLOURS[card.suit])
-        love.graphics.print(M.rankText(card.rank), 2, 1)
-        love.graphics.draw(ctx.pip[card.suit], 5, 12)
+        local colour, text = M.SUIT_COLOURS[card.suit], M.rankText(card.rank)
+        love.graphics.setFont(ctx.wideFont)
+        drawCorners(function()
+            love.graphics.setColor(colour)
+            if card.rank == 10 then
+                -- A narrow 1, so that 10 fits in the corner.
+                love.graphics.rectangle("fill", 4, 5, 2, 14)
+                love.graphics.print("0", 8, 3, 0, 1, 2)
+            else
+                love.graphics.print(text, 3, 3, 0, 1, 2)
+            end
+            love.graphics.draw(ctx.suits[card.suit], 3, 21)
+        end)
+
+        local face = ctx.faces[text]
+        if face then
+            love.graphics.setColor(1, 1, 1)
+            love.graphics.draw(face, PANEL_X + 2, PANEL_Y + 1)
+            love.graphics.draw(face, PANEL_X + 2 + data.FACE_W, PANEL_Y + 1 + 2 * data.FACE_H, math.pi)
+        else
+            love.graphics.setColor(colour)
+            drawPips(card.rank, ctx.pips[card.suit])
+        end
     end
+
     love.graphics.pop()
     return canvas
 end
 
--- Returns { cards = {key -> image}, minis = {key -> image}, back = image }.
-function M.build(font)
-    local ctx = { font = font, pip = {}, corner = {}, faces = {} }
-    for _, suit in ipairs(poker.SUITS) do
-        ctx.pip[suit] = maskImage(data.pips[suit])
-        ctx.corner[suit] = maskImage(data.cornerSuits[suit])
-    end
-    ctx.star = maskImage(data.star)
-    for colourName, clothing in pairs(CLOTHING) do
-        ctx.faces[colourName] = {}
-        for _, name in ipairs({ "J", "Q", "K" }) do
-            ctx.faces[colourName][name] = faceImage(data.faces[name], clothing)
+local function renderTitle(text)
+    local width = 0
+    for letter in text:gmatch(".") do width = width + #data.title[letter][1] + 1 end
+    local pixels = love.image.newImageData(width - 1, data.TITLE_H)
+    local left = 0
+    for letter in text:gmatch(".") do
+        local rows = data.title[letter]
+        for y, row in ipairs(rows) do
+            for x = 1, #row do
+                if row:sub(x, x) == "#" then pixels:setPixel(left + x - 1, y - 1, 1, 1, 1, 1) end
+            end
         end
+        left = left + #rows[1] + 1
     end
-    ctx.joker = faceImage(data.faces.JOKER, nil)
-    ctx.faceBase = toImage(cardShape(M.CARD_W, M.CARD_H, "face"))
-    ctx.miniBase = toImage(cardShape(M.MINI_W, M.MINI_H, "face"))
+    return toImage(pixels)
+end
 
-    local sprites = { cards = {}, minis = {}, back = toImage(cardShape(M.CARD_W, M.CARD_H, "back")) }
+-- Returns { cards = {key -> image}, back, suits, coinMk, title }. Everything
+-- except the cards and the back is white, to be tinted when drawn.
+function M.build(font, wideFont)
+    local ctx = { font = font, wideFont = wideFont, pips = {}, suits = {}, faces = {} }
+    for _, suit in ipairs(poker.SUITS) do
+        ctx.pips[suit] = maskImage(data.pips[suit])
+        ctx.suits[suit] = maskImage(data.suits[suit])
+    end
+    for name, rows in pairs(data.faces) do ctx.faces[name] = colourImage(rows) end
+    ctx.joker = colourImage(data.joker)
+    ctx.face = toImage(cardShape(function() return PAPER end))
+
+    local sprites = {
+        cards = {},
+        back = toImage(cardShape(backColour)),
+        suits = ctx.suits,
+        coinMk = maskImage(data.coinMk),
+        title = renderTitle("KULTAPOKERI"),
+    }
     for _, card in ipairs(poker.newDeck(true)) do
-        local key = M.key(card)
-        sprites.cards[key] = renderCard(card, ctx)
-        sprites.minis[key] = renderMini(card, ctx)
+        sprites.cards[M.key(card)] = renderCard(card, ctx)
     end
     return sprites
 end

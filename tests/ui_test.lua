@@ -1,0 +1,174 @@
+-- Plays the machine through its buttons, without drawing or sound.
+local T = require("tests.lib")
+local Game = require("src.game")
+local Layout = require("src.layout")
+local UI = require("src.ui")
+local test, eq, truthy, hand = T.test, T.eq, T.truthy, T.hand
+
+local function newMachine(options, ...)
+    local decks = { ... }
+    options.deckSource = function() return hand(table.remove(decks, 1)) end
+    local game = Game.new(options)
+    game.bet = options.bet or game.bet
+    local sound = { played = {}, music = false }
+    function sound:play(name) self.played[name] = (self.played[name] or 0) + 1 end
+    function sound:setMusic(on) self.music = on end
+    return UI.new(game, { suits = {} }, sound, nil, nil, Layout.fit(1120, 720)), game, sound
+end
+
+local function run(ui, seconds)
+    for _ = 1, seconds * 60 do ui:update(1 / 60) end
+end
+
+-- Deals and keeps all five cards.
+local function dealAndKeep(ui)
+    ui:press("jako"); run(ui, 5)
+    for slot = 1, 5 do ui:press(slot) end
+    ui:press("jako"); run(ui, 1)
+end
+
+local TWO_PAIR = "Ah Ad Kc Kd 9s"
+local FULL_HOUSE = "Ah Ad Kc Kd Ks"
+local NOTHING = "2c 5d 9h Ks 7c 3d 4h"
+
+test("ui: pressing JAKO while cards move speeds them up and does not draw", function()
+    local ui, game = newMachine({}, NOTHING)
+    ui:press("jako"); run(ui, 0.2)
+    ui:press("jako"); run(ui, 1)
+    eq(ui.dealer:busy(), false, "dealt faster")
+    eq(game.state, "hold", "still the first five cards")
+    eq(game.pelit, 17, "one bet taken")
+end)
+
+test("ui: a card can be held as soon as it shows its face, not before", function()
+    local ui, game = newMachine({}, NOTHING)
+    ui:press("jako"); run(ui, 1.9)
+    ui:press(5)
+    eq(game.held[5], false, "still face down")
+    while ui.dealer.slots[1].back do run(ui, 0.02) end
+    ui:press(1)
+    eq(game.held[1], true)
+end)
+
+test("ui: two quick presses on VOITONMAKSU collect the win and keep it", function()
+    local ui, game = newMachine({ bet = 1 }, TWO_PAIR)
+    dealAndKeep(ui)
+    ui:press("voitonmaksu"); run(ui, 0.05)
+    ui:press("voitonmaksu")
+    ui:press("voitonmaksu")
+    eq(game.voitot, 3, "not paid out")
+    run(ui, 1)
+    ui:press("voitonmaksu")
+    eq(game.voitot, 0, "a later press pays out")
+end)
+
+test("ui: VOITOT counts up from the old amount to the new one", function()
+    local ui, game = newMachine({ bet = 5, voitot = 7 }, FULL_HOUSE)
+    dealAndKeep(ui)
+    ui:press("voitonmaksu")
+    eq(game.voitot, 57); eq(ui:view().voitot, 7, "starts at the old amount")
+    run(ui, 0.7)
+    local halfway = ui:view().voitot
+    truthy(halfway > 7 and halfway < 57, "moving")
+    run(ui, 2)
+    eq(ui:view().voitot, 57)
+end)
+
+test("ui: a big win does not show before the cards are turned", function()
+    local ui, game, sound = newMachine({ bet = 5 }, "Ah Ad Ac 5d 9s As 2c")
+    ui:press("jako"); run(ui, 5)
+    for slot = 1, 3 do ui:press(slot) end
+    ui:press("jako"); run(ui, 1.5)
+    eq(game.voitot, 75, "the game knows")
+    eq(ui:view().voitot, 0, "the player does not"); eq(ui:strip().amount, nil)
+    run(ui, 10)
+    eq(ui:view().voitot, 75); eq(sound.played.bigwin, 1)
+end)
+
+test("ui: doubling to the top congratulates, then moves the win to VOITOT", function()
+    local ui, game, sound = newMachine({ bet = 5 }, FULL_HOUSE, "2c")
+    dealAndKeep(ui)
+    eq(ui:strip().right, "TUPLAATKO")
+    ui:press("tuplaus"); run(ui, 4)
+    eq(ui:strip().amount, 100, "what is at stake"); eq(sound.music, true)
+    ui:press("pieni")
+    eq(ui:view().voitot, 0, "hidden while the card turns")
+    run(ui, 1)
+    eq(sound.music, false)
+    truthy(ui:view().congratulation, "congratulation"); eq(ui:view().voitot, 0)
+    run(ui, 6)
+    eq(ui:view().congratulation, nil); eq(ui:view().voitot, 100)
+    eq(game.state, "ready")
+end)
+
+test("ui: a lost double-up beeps and shows the pay table again", function()
+    local ui, game, sound = newMachine({ bet = 1 }, TWO_PAIR, "7c")
+    dealAndKeep(ui)
+    ui:press("tuplaus"); run(ui, 4)
+    ui:press("suuri"); run(ui, 1)
+    eq(sound.played.lose, 1); eq(ui:view().payTableVisible, true)
+    eq(game.state, "ready"); eq(ui:lit("jako"), true)
+end)
+
+test("ui: PIENI and SUURI light up in turns", function()
+    local ui = newMachine({ bet = 1 }, TWO_PAIR, "7c")
+    dealAndKeep(ui)
+    ui:press("tuplaus"); run(ui, 4)
+    local seen = { pieni = false, suuri = false }
+    for _ = 1, 90 do
+        ui:update(1 / 60)
+        truthy(ui:lit("pieni") ~= ui:lit("suuri"), "exactly one is lit")
+        seen[ui:lit("pieni") and "pieni" or "suuri"] = true
+    end
+    truthy(seen.pieni and seen.suuri, "both get a turn")
+end)
+
+test("ui: example hands start when nobody plays, silently, and stop at a press", function()
+    local ui, game, sound = newMachine({ bet = 1 }, NOTHING)
+    run(ui, 60)
+    truthy(ui.attract, "example hands")
+    eq(next(sound.played), nil, "silent"); eq(game.pelit, 20, "costs nothing")
+    ui:press("jako")
+    eq(ui.attract, nil); eq(game.state, "hold", "the press deals a real hand")
+    run(ui, 5)
+    eq(ui.dealer.slots[1].card, game.hand[1], "real cards on the table")
+end)
+
+test("ui: example hands never interrupt a hand or a pending win", function()
+    local ui, game = newMachine({ bet = 1 }, TWO_PAIR)
+    ui:press("jako"); run(ui, 60)
+    eq(ui.attract, nil, "holding")
+    for slot = 1, 5 do ui:press(slot) end
+    ui:press("jako"); run(ui, 60)
+    eq(ui.attract, nil, "win pending"); eq(game.win, 3)
+end)
+
+test("ui: out of money the machine asks for coins and takes them", function()
+    local ui, game, sound = newMachine({ pelit = 0 }, NOTHING)
+    eq(ui:strip().message, "PUDOTA RAHAA")
+    ui:press("jako")
+    eq(sound.played.error, 1); eq(game.state, "ready")
+    ui:press("coin1")
+    eq(ui:strip().message, "PIENENNÄ PANOSTA", "1 mk is not enough for a 3 mk bet")
+    ui:press("coin5")
+    eq(game.pelit, 6); eq(ui:strip().message, nil)
+end)
+
+test("ui: keys reach every button", function()
+    local ui = newMachine({}, NOTHING)
+    local pressed = {}
+    function ui:press(id) pressed[id] = true end
+    for _, key in ipairs({ "1", "2", "3", "4", "5", "t", "left", "right", "p", "v", "space", "j", "k" }) do
+        ui:keypressed(key)
+    end
+    for id in pairs(Layout.fit(1120, 720).buttons) do truthy(pressed[id], "key for " .. tostring(id)) end
+end)
+
+test("ui: tapping a card holds it, tapping a button presses it", function()
+    local ui, game = newMachine({}, NOTHING)
+    local jako = ui.L.buttons.jako
+    ui:clicked(jako.x + 5, jako.y + 5); run(ui, 5)
+    eq(game.state, "hold")
+    ui:clicked(ui.L.picture.x + 30, ui.L.picture.y + 150)
+    eq(game.held[1], true)
+end)

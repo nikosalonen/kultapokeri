@@ -15,17 +15,24 @@ test("note names turn into frequencies", function()
 end)
 
 test("a pattern has one step per token: notes, rests (.) and holds (-)", function()
-    local notes, steps = Music.parse("A4 . C5 - - | E5 x")
+    local notes, steps = Music.parse("A4 . C5 - - | E5 D5")
     eq(steps, 7, "bar lines (|) are not steps")
     eq(#notes, 4)
     eq(notes[1].start, 0); eq(notes[1].steps, 1)
     eq(notes[2].start, 2); eq(notes[2].steps, 3, "C5 is held for two more steps")
     eq(notes[3].start, 5)
-    truthy(notes[4].noise, "x is a noise hit")
 end)
 
 test("a hold must follow a note", function()
     truthy(not pcall(Music.parse, "A4 . -"), "a hold after a rest is an error")
+end)
+
+test("one voice: rests are filled with the bass note, holds are kept", function()
+    eq(Music.oneVoice("A4 . | C5 - . .", "A2 . A3 . | F2 ."), "A4 A2 C5 - F2 F2")
+end)
+
+test("the tuplaus tune has one voice, like the original sound chip", function()
+    eq(#Music.TUPLAUS.voices, 1)
 end)
 
 test("every voice of the tuplaus tune has the same whole number of bars", function()

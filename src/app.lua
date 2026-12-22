@@ -6,15 +6,13 @@ local UI = require("src.ui")
 local Layout = require("src.layout")
 local Sound = require("src.sound")
 local Sprites = require("src.sprites")
+local Save = require("src.save")
 local font = require("src.font")
-
-local SAVE_FILE = "credits.txt"
 
 local App = { scanlines = true }
 
-local function loadCredits()
-    local saved = love.filesystem.getInfo(SAVE_FILE) and love.filesystem.read(SAVE_FILE)
-    return tonumber(saved) or Game.START_CREDITS
+local function readFile(name)
+    return love.filesystem.getInfo(name) and love.filesystem.read(name) or nil
 end
 
 local function makeVignette()
@@ -25,7 +23,7 @@ local function makeVignette()
             local dx = (x + 0.5) / w - 0.5
             local dy = (y + 0.5) / h - 0.5
             local distance = math.sqrt(dx * dx + dy * dy) / 0.707
-            local alpha = math.max(0, (distance - 0.55) / 0.45) ^ 1.6 * 0.55
+            local alpha = math.max(0, (distance - 0.55) / 0.45) ^ 1.6 * 0.40
             pixels:setPixel(x, y, 0, 0, 0, alpha)
         end
     end
@@ -36,13 +34,13 @@ end
 
 function App.load()
     love.graphics.setDefaultFilter("nearest", "nearest")
-    App.font = font.build(1)
-    App.sprites = Sprites.build(App.font)
+    local normalFont, wideFont = font.build(), font.build({ wide = true })
     App.sound = Sound.new()
-    App.game = Game.new({ randomInt = love.math.random, credits = loadCredits() })
-    App.lastSaved = App.game.credits
-    local width, height = love.graphics.getDimensions()
-    App.ui = UI.new(App.game, App.sprites, App.sound, App.font, Layout.fit(width, height))
+    local pelit, voitot = Save.decode(readFile(Save.FILE), readFile(Save.OLD_FILE))
+    App.game = Game.new({ randomInt = love.math.random, pelit = pelit, voitot = voitot })
+    App.lastSaved = App.moneyText()
+    App.ui = UI.new(App.game, Sprites.build(normalFont, wideFont), App.sound, normalFont, wideFont,
+        Layout.fit(love.graphics.getDimensions()))
     App.vignette = makeVignette()
     App.layout()
 end
@@ -71,17 +69,17 @@ function App.layout()
 end
 
 -- A pending win counts as yours, so it is not lost if the game closes.
-local function savedTotal()
-    return App.game.credits + App.game.win
+function App.moneyText()
+    return Save.encode(App.game.pelit, App.game.voitot + App.game.win)
 end
 
 -- Saves whenever the money changes. A browser tab can close without calling
 -- love.quit, so saving only on quit would lose the money on the web build.
 local function saveIfChanged()
-    local total = savedTotal()
-    if total ~= App.lastSaved then
-        love.filesystem.write(SAVE_FILE, tostring(total))
-        App.lastSaved = total
+    local text = App.moneyText()
+    if text ~= App.lastSaved then
+        love.filesystem.write(Save.FILE, text)
+        App.lastSaved = text
     end
 end
 
@@ -101,17 +99,19 @@ function App.draw()
     love.graphics.setColor(1, 1, 1)
     love.graphics.draw(App.canvas, ox, oy, 0, scale, scale)
 
+    -- The CRT look covers the picture only, not the cabinet.
+    local glass = L.glass
+    local x, y, width = ox + glass.x * scale, oy + glass.y * scale, glass.w * scale
     if App.scanlines and scale >= 2 then
-        love.graphics.setColor(0, 0, 0, 0.28)
+        love.graphics.setColor(0, 0, 0, 0.22)
         local lineHeight = math.max(1, math.floor(scale / 2))
-        for row = 1, L.screenH do
-            local y = math.floor(oy + row * scale + 0.5) - lineHeight
-            love.graphics.rectangle("fill", ox, y, L.w * scale, lineHeight)
+        for row = 1, glass.h do
+            love.graphics.rectangle("fill", x, math.floor(y + row * scale + 0.5) - lineHeight, width, lineHeight)
         end
     end
     love.graphics.setColor(1, 1, 1)
-    love.graphics.draw(App.vignette, ox, oy, 0,
-        L.w * scale / App.vignette:getWidth(), L.screenH * scale / App.vignette:getHeight())
+    love.graphics.draw(App.vignette, x, y, 0,
+        width / App.vignette:getWidth(), glass.h * scale / App.vignette:getHeight())
 end
 
 function App.keypressed(key)

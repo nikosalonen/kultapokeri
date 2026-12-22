@@ -3,8 +3,7 @@
 --
 -- A pattern has one token per step (a 16th note):
 --   "A4", "C#5"  play a note        "."  rest
---   "-"          hold the note      "x"  noise hit (hi-hat)
---   "|"          bar line, ignored
+--   "-"          hold the note      "|"  bar line, ignored
 
 local Music = {}
 
@@ -18,7 +17,7 @@ function Music.noteFreq(name)
     return 440 * 2 ^ (semitones / 12)
 end
 
--- Returns a list of { start, steps, freq | noise } and the pattern length in steps.
+-- Returns a list of { start, steps, freq } and the pattern length in steps.
 function Music.parse(pattern)
     local notes, step, previous = {}, 0, nil
     for token in pattern:gmatch("%S+") do
@@ -29,12 +28,7 @@ function Music.parse(pattern)
             elseif token == "." then
                 previous = nil
             else
-                previous = { start = step, steps = 1 }
-                if token == "x" then
-                    previous.noise = true
-                else
-                    previous.freq = Music.noteFreq(token)
-                end
+                previous = { start = step, steps = 1, freq = Music.noteFreq(token) }
                 table.insert(notes, previous)
             end
             step = step + 1
@@ -43,13 +37,30 @@ function Music.parse(pattern)
     return notes, step
 end
 
+-- Fills the rests of a tune with the bass note sounding at that moment. This is
+-- how a chip that can play only one note at a time fakes an accompaniment.
+function Music.oneVoice(lead, bass)
+    local function tokens(pattern)
+        local list = {}
+        for token in pattern:gmatch("%S+") do
+            if token ~= "|" then table.insert(list, token) end
+        end
+        return list
+    end
+    local bassTokens, merged, bassNote = tokens(bass), tokens(lead), "."
+    for step, token in ipairs(merged) do
+        local bassToken = bassTokens[step]
+        if bassToken and bassToken:match("^%u") then bassNote = bassToken end
+        if token == "." then merged[step] = bassNote end
+    end
+    return table.concat(merged, " ")
+end
+
 -- Mixes all voices into a list of samples between -1 and 1.
 function Music.render(song, rate)
     local stepSamples = math.floor(song.stepSeconds * rate)
     local attack = math.floor(0.002 * rate)
     local release = math.floor(0.006 * rate)
-    local noiseLength = math.floor(0.03 * rate)
-    local noiseState = 12345
 
     local parsed, totalSteps = {}, 0
     for i, voice in ipairs(song.voices) do
@@ -67,18 +78,11 @@ function Music.render(song, rate)
         for _, note in ipairs(parsed[i]) do
             local first = note.start * stepSamples
             local length = math.floor((note.steps - (1 - song.gate)) * stepSamples)
-            if note.noise then length = math.min(length, noiseLength) end
-            local phase, step = 0, (note.freq or 0) / rate
+            local phase, step = 0, note.freq / rate
             local envelope = voice.level
             for s = 0, length - 1 do
-                local value
-                if note.noise then
-                    noiseState = (noiseState * 16807) % 2147483647
-                    value = noiseState / 2147483647 * 2 - 1
-                else
-                    value = (phase < duty and 1 or -1) - dcOffset
-                    phase = (phase + step) % 1
-                end
+                local value = (phase < duty and 1 or -1) - dcOffset
+                phase = (phase + step) % 1
                 -- Short fades at both ends stop clicks.
                 local edge = math.min(1, s / attack, (length - 1 - s) / release)
                 local index = first + s + 1
@@ -92,8 +96,8 @@ end
 
 local function bars(list) return table.concat(list, " | ") end
 
--- Original tune for the double-up wait: a fast A-minor loop over
--- Am-F-G-E, eight bars at about 167 beats per minute.
+-- Our own tune for the double-up wait, not the original machine's: a fast
+-- A-minor loop over Am-F-G-E, eight bars at about 167 beats per minute.
 local LEAD = bars({
     "A4 . A4 C5 . A4 E5 . D5 . C5 . B4 . C5 .",
     "A4 . A4 C5 . A4 F5 . E5 . D5 . C5 . D5 .",
@@ -112,16 +116,11 @@ local BASS_HALF = bars({
     "E2 . E3 . E2 . E3 . E2 . E3 . G#2 . B2 .",
 })
 
-local HATS_BAR = ". . x . . . x . . . x . . . x ."
-
 Music.TUPLAUS = {
     stepSeconds = 0.09,
     gate = 0.8,   -- each note sounds for 80% of its last step
     voices = {
-        { pattern = LEAD, duty = 0.25, level = 0.36, decay = 6 },
-        { pattern = BASS_HALF .. " | " .. BASS_HALF, duty = 0.5, level = 0.28, decay = 4 },
-        { pattern = bars({ HATS_BAR, HATS_BAR, HATS_BAR, HATS_BAR,
-                           HATS_BAR, HATS_BAR, HATS_BAR, HATS_BAR }), level = 0.10, decay = 120 },
+        { pattern = Music.oneVoice(LEAD, BASS_HALF .. " | " .. BASS_HALF), duty = 0.5, level = 0.5, decay = 5 },
     },
 }
 

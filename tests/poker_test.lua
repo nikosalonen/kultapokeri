@@ -71,12 +71,44 @@ test("shuffle keeps every card", function()
     eq(count, 53, "distinct cards")
 end)
 
-test("payout multiplies the bet", function()
-    eq(poker.payout("two_pair", 20), 20)
-    eq(poker.payout("full_house", 60), 480)
-    eq(poker.payout("five_kind", 100), 5000)
-    eq(poker.payout(nil, 100), 0)
+test("payouts match the original pay table", function()
+    eq(poker.payout("two_pair", 1), 3)
+    eq(poker.payout("straight_flush", 1), 20)
+    eq(poker.payout("three_kind", 3), 6)
+    eq(poker.payout("flush", 3), 15)
+    eq(poker.payout("five_kind", 3), 60)
+    eq(poker.payout("four_kind", 5), 75)
+    eq(poker.payout("five_kind", 5), 100)
+    eq(poker.payout(nil, 5), 0)
 end)
+
+test("five of a kind has no payout at bets without the joker", function()
+    eq(poker.payout("five_kind", 1), 0)
+    eq(poker.payout("five_kind", 2), 0)
+end)
+
+test("no hand pays less at a higher bet, or more than a better hand", function()
+    for index, entry in ipairs(poker.PAYTABLE) do
+        eq(#entry.pays, poker.MAX_BET, entry.id .. " bets")
+        for bet = 1, poker.MAX_BET do
+            local pays = poker.payout(entry.id, bet)
+            T.truthy(bet == 1 or pays >= poker.payout(entry.id, bet - 1), entry.id .. " grows with the bet")
+            local better = poker.PAYTABLE[index - 1]
+            T.truthy(not better or not better.pays[bet] or better.pays[bet] >= pays, entry.id .. " order")
+        end
+    end
+end)
+
+local function matters(text, withJoker, expected)
+    test("last card after " .. text .. " matters: " .. tostring(expected), function()
+        eq(poker.lastCardMatters(hand(text), withJoker), expected)
+    end)
+end
+matters("10h 2c Jd 10s", false, true)    -- a pair can become two pairs
+matters("2h 5h 9h Kh", false, true)      -- flush draw
+matters("2h 5c 9d Ks", false, false)     -- can only pair up
+matters("2h 5c 9d Ks", true, false)      -- the joker only makes a pair
+matters("Ah Ad Kc Ks", false, true)      -- two pairs can become a full house
 
 test("paytable is ordered from best hand to worst", function()
     eq(poker.PAYTABLE[1].id, "five_kind")

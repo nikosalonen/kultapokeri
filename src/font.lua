@@ -98,11 +98,43 @@ LOWER[#LOWER + 1] = { "ä", "Ä" }
 LOWER[#LOWER + 1] = { "ö", "Ö" }
 LOWER[#LOWER + 1] = { "å", "Å" }
 
-function M.build(extraSpacing)
+-- Widening a 5-pixel glyph to 8 pixels: the 1st, 3rd and 5th columns become
+-- two pixels wide. This gives the wide letters with thick stems that the
+-- original machine's screen has.
+local WIDE_COLUMNS = {
+  [2] = { 1, 1 },
+  [3] = { 2, 1, 2 },
+  [4] = { 2, 1, 1, 2 },
+  [5] = { 2, 1, 2, 1, 2 },
+}
+local WIDE_OVERRIDES = { ["0"] = M.glyphs["O"] }   -- no slash through the zero
+
+local function widen(rows)
+  local columns = WIDE_COLUMNS[#rows[1]]
+  local wide = {}
+  for i, row in ipairs(rows) do
+    local parts = {}
+    for column = 1, #row do
+      parts[column] = row:sub(column, column):rep(columns[column])
+    end
+    wide[i] = table.concat(parts)
+  end
+  return wide
+end
+M.widen = widen
+
+-- options.wide: the wide style.
+function M.build(options)
+  options = options or {}
+  local function bitmap(c)
+    if not options.wide then return M.glyphs[c] end
+    return widen(WIDE_OVERRIDES[c] or M.glyphs[c])
+  end
+
   -- Ordered list of {character, bitmap}.
   local list = {}
-  for _, c in ipairs(ORDER) do list[#list + 1] = { c, M.glyphs[c] } end
-  for _, pair in ipairs(LOWER) do list[#list + 1] = { pair[1], M.glyphs[pair[2]] } end
+  for _, c in ipairs(ORDER) do list[#list + 1] = { c, bitmap(c) } end
+  for _, pair in ipairs(LOWER) do list[#list + 1] = { pair[1], bitmap(pair[2]) } end
 
   local width = 1
   for _, item in ipairs(list) do width = width + #item[2][1] + 1 end
@@ -127,7 +159,7 @@ function M.build(extraSpacing)
     chars[#chars + 1] = item[1]
   end
 
-  local font = love.graphics.newImageFont(data, table.concat(chars), extraSpacing or 1)
+  local font = love.graphics.newImageFont(data, table.concat(chars), 1)
   font:setFilter("nearest", "nearest")
   return font
 end

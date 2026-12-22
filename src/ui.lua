@@ -1,72 +1,59 @@
--- The machine's screen and button panel: drawing, animations and input.
--- Positions come from src/layout.lua: the CRT screen is the top part of the
--- virtual canvas (L.screenH px) and the physical button panel is below it.
+-- Runs the machine: turns buttons and keys into game actions, starts the card
+-- movements and sounds, and decides what the screen and the lamps show.
+-- Drawing is in src/screen.lua (the picture) and src/cabinet.lua (the rest).
 
 local poker = require("src.poker")
-local Sprites = require("src.sprites")
+local Dealer = require("src.dealer")
+local Picture = require("src.picture")
+local Screen = require("src.screen")
+local Cabinet = require("src.cabinet")
 
 local UI = {}
 UI.__index = UI
 
-local C = {
-    screen = { 0.00, 0.00, 0.62 },
-    box = { 0.00, 0.00, 0.34 },
-    boxEdge = { 0.33, 0.33, 1.00 },
-    yellow = { 1.00, 1.00, 0.33 },
-    white = { 1.00, 1.00, 1.00 },
-    cyan = { 0.33, 1.00, 1.00 },
-    red = { 0.72, 0.00, 0.00 },
-    lightRed = { 1.00, 0.36, 0.36 },
-    green = { 0.33, 1.00, 0.33 },
-    grey = { 0.62, 0.62, 0.66 },
-    shadow = { 0.00, 0.00, 0.00, 0.45 },
-}
-
-local BUTTON = {
-    white = { 0.92, 0.92, 0.86 },
-    blue = { 0.35, 0.60, 1.00 },
-    green = { 0.30, 0.90, 0.30 },
-    yellow = { 1.00, 0.85, 0.15 },
-    red = { 1.00, 0.25, 0.20 },
-    orange = { 1.00, 0.55, 0.10 },
-    gold = { 1.00, 0.78, 0.25 },
-}
-
-local DEAL_INTERVAL = 0.11
-local FLIP_TIME = 0.09
-local TICK_INTERVAL = 0.025
-local REVEAL_DELAY = 0.7
 local PRESS_TIME = 0.12
+local LAMP_BLINK = 0.6           -- seconds each of PIENI and SUURI is lit
+local CONGRATULATION_TIME = 3
+local PAYOUT_COIN = 5
+local PAYOUT_INTERVAL = 0.09
+local PAYOUT_LOCK = 0.6          -- a second press on VOITONMAKSU must not pay out at once
+local ATTRACT_DELAY = 25         -- seconds without input before example hands
+local ATTRACT_HAND_TIME = 3
 
-local MARQUEE = "KULTAPOKERI   *   JOKERI KÄY MINKÄ TAHANSA KORTIN TILALLE   *   "
-    .. "TUPLAUS: PIENI A-6, ISO 8-K, SEISKA HÄVIÄÄ   *   "
-    .. "K = LISÄÄ RAHAA   M = ÄÄNET   F = KOKO RUUTU   *   ONNEA PELIIN!   *   "
+local CONGRATULATIONS = { "MESTARITUPLAUS", "ONNEKAS ARVAUS", "KYLMÄT HERMOT", "USKOMATONTA", "LUOVUTAN" }
 
-local function money(pennies)
-    return string.format("%d,%02d", math.floor(pennies / 100), pennies % 100)
+local function cards(text)
+    local ranks, hand = { J = 11, Q = 12, K = 13, A = 14 }, {}
+    for token in text:gmatch("%S+") do
+        local rank, suit = token:match("^(%w-)([hdcs])$")
+        table.insert(hand, token == "JO" and { joker = true } or { rank = ranks[rank] or tonumber(rank), suit = suit })
+    end
+    return hand
 end
-UI.money = money
 
-local function dim(colour, amount)
-    return { colour[1] * amount, colour[2] * amount, colour[3] * amount }
-end
+-- One example for each pay table row, best first.
+local EXAMPLE_HANDS = {
+    cards("Kh Ks JO Kd Kc"), cards("9s 10s Js Qs Ks"), cards("8h 8s 3d 8d 8c"), cards("Qh Qs 5d 5c Qd"),
+    cards("2d 6d 9d Jd Ad"), cards("5c 6h 7s 8d 9c"), cards("Jh Js 4d Jc 9s"), cards("10h 10c 6s 6d As"),
+}
 
-function UI.new(game, sprites, sound, font, layout)
+function UI.new(game, sprites, sound, font, wideFont, layout)
     local self = setmetatable({}, UI)
     self.L = layout
-    self.game, self.sprites, self.sound, self.font = game, sprites, sound, font
+    self.game, self.sound = game, sound
+    self.screen = Screen.new(sprites, font, wideFont)
+    self.cabinet = Cabinet.new(sprites, font)
+    self.dealer = Dealer.new(function(event)
+        if not self.attract then self.sound:play(event) end
+    end)
     self.time = 0
-    self.slots = {}
-    for i = 1, 5 do self.slots[i] = { face = false, flip = 0 } end
-    self.queue = {}
-    self.queueTimer = 0
-    self.cardArea = "hand"     -- "hand" or "double"
-    self.doubleFace = false
-    self.doubleFlip = 0
-    self.displayCredits = game.credits
-    self.displayWin = 0
+    self.lastInput = 0
+    self.payoutLockedUntil = 0
+    -- A win that is already in VOITOT but not shown yet, because the cards
+    -- that decide it are still moving.
+    self.hiddenWin = 0
     self.pressed = {}
-    self.marqueeX = layout.w
+    self.payTableVisible = true
     self.usingTouch = false
     return self
 end
@@ -76,205 +63,195 @@ function UI:setLayout(layout)
 end
 
 ---------------------------------------------------------------------------
--- Text helpers
+-- Actions. Each one asks the game first; the cards then act out the result.
 
-function UI:text(str, x, y, colour, scale)
-    love.graphics.setColor(colour)
-    love.graphics.print(str, math.floor(x), math.floor(y), 0, scale or 1, scale or 1)
-end
-
-function UI:textWidth(str, scale)
-    return self.font:getWidth(str) * (scale or 1)
-end
-
-function UI:centred(str, cx, y, colour, scale)
-    self:text(str, cx - self:textWidth(str, scale) / 2, y, colour, scale)
-end
-
-function UI:shadowed(str, cx, y, colour, scale, offset)
-    offset = offset or 1
-    self:centred(str, cx + offset, y + offset, { 0, 0, 0 }, scale)
-    self:centred(str, cx, y, colour, scale)
-end
-
----------------------------------------------------------------------------
--- State helpers
-
-function UI:busy()
-    return #self.queue > 0 or self.afterReveal ~= nil or self.revealing ~= nil
-end
-
-function UI:blinkOn(rate)
-    return (self.time * (rate or 2)) % 1 < 0.5
-end
-
--- How to add money, for whichever input the player is using.
-function UI:addMoneyHint()
-    if not self.usingTouch then return "LISÄÄ RAHAA: PAINA K" end
-    if self.L.buttons.coin then return "LISÄÄ RAHAA: NAPAUTA +5 MK" end
-    return "LISÄÄ RAHAA: NAPAUTA RAHAA"
-end
-
-function UI:flashMessage(text, colour, seconds)
-    self.flash = { text = text, colour = colour, untilTime = self.time + (seconds or 2) }
-end
-
----------------------------------------------------------------------------
--- Actions
-
-function UI:insertCoin()
-    local event = self.game:insertCoin()
-    self.displayCredits = self.displayCredits + event.amount
+function UI:insertCoin(value)
+    self.game:insertCoin(value)
     self.sound:play("coin")
 end
 
-function UI:startReveal(indices, onDone)
-    for _, i in ipairs(indices) do
-        self.slots[i].face = false
-        self.slots[i].flip = 0
-        table.insert(self.queue, i)
-    end
-    self.queueTimer = DEAL_INTERVAL * 0.6
-    self.onRevealDone = onDone
-end
-
 function UI:deal()
-    local event = self.game:deal()
-    if not event then
-        self:flashMessage(self:addMoneyHint(), C.lightRed, 2)
+    if not self.game:deal() then
         self.sound:play("error")
         return
     end
-    self.cardArea = "hand"
-    self.winBlink, self.preview, self.flash = nil, nil, nil
-    self.displayWin = 0
-    self:startReveal(event.replaced, function()
-        self.preview = poker.evaluate(self.game.hand)
+    self.highlight = nil
+    self.payTableVisible = false
+    self.dealer:deal(self.game.hand, function()
+        self.payTableVisible = true
+        self.highlight = poker.evaluate(self.game.hand)
     end)
 end
 
 function UI:drawFromDeck()
-    local event = self.game:draw()
+    local game = self.game
+    local event = game:draw()
     if not event then return end
-    self.preview = nil
-    self:startReveal(event.replaced, function()
-        if event.win > 0 then
-            self.winBlink = event.handId
-            self.displayWin = event.win
-            local big = poker.entry(event.handId).multiplier >= 8
-            self.sound:play(big and "bigwin" or "win")
+
+    local suspense = false
+    if #event.replaced > 0 then
+        local others = {}
+        for i = 1, 5 do
+            if i ~= event.replaced[#event.replaced] then table.insert(others, game.hand[i]) end
         end
-    end)
+        suspense = poker.lastCardMatters(others, game:usesJoker())
+    end
+
+    self.highlight = nil
+    self.payTableVisible = false
+    self.showHeld = true
+    self.hiddenWin = event.collected and event.win or 0
+    self.dealer:replace(game.hand, event.replaced, function()
+        self.showHeld = false
+        self.hiddenWin = 0
+        self.payTableVisible = true
+        self.highlight = event.handId
+        if event.win > 0 then
+            self.sound:play(event.collected and "bigwin" or "win")
+        end
+        if event.collected then self:countUp(event.win) end
+    end, { suspense = suspense })
 end
 
 function UI:startDouble()
     if not self.game:startDouble() then return end
-    self.cardArea = "double"
-    self.doubleFace = false
-    self.winBlink = nil
-    self.flash = nil
-    self.doubleStartedAt = self.time
-    self.sound:play("doubleStart")
+    self.highlight = nil
+    self.payTableVisible = false
+    self.dealer:startDouble()
 end
 
 function UI:guess(choice)
+    local stake = self.game.win * 2
     local event = self.game:guess(choice)
     if not event then return end
-    self.revealing = { timer = REVEAL_DELAY, event = event }
-    self.sound:play("suspense")
-end
-
-function UI:finishGuess()
-    local event = self.revealing.event
-    self.revealing = nil
-    self.doubleCard = event.card
-    self.doubleFace = true
-    self.doubleFlip = FLIP_TIME
-    if event.won then
-        self.displayWin = event.win
-        self.sound:play("doublewin")
-    else
-        self.displayWin = 0
-        self:flashMessage("TUPLAUS HÄVISI", C.lightRed, 2.5)
-        self.sound:play("lose")
-    end
+    self.guessedStake = stake
+    self.hiddenWin = event.collected and event.win or 0
+    self.dealer:revealDouble(event.card, function()
+        self.guessedStake = nil
+        self.hiddenWin = 0
+        if not event.won then
+            self.sound:play("lose")
+            self.payTableVisible = true
+        elseif event.collected then
+            self.sound:play("bigwin")
+            self.congratulation = { startedAt = self.time, amount = event.win }
+        else
+            self.sound:play("doublewin")
+        end
+    end)
 end
 
 function UI:collect()
     local event = self.game:collect()
+    if event then self:countUp(event.amount) end
+end
+
+-- Shows a collected win moving to VOITOT one mark at a time.
+function UI:countUp(amount)
+    self.counting = {
+        kind = "collect", remaining = amount, step = 1, timer = 0, sound = "tick",
+        interval = math.max(0.02, math.min(0.08, 1.4 / amount)),
+    }
+end
+
+function UI:payOut()
+    if self.time < self.payoutLockedUntil then return end
+    local event = self.game:payOut()
     if not event then return end
-    self.winBlink = nil
-    if event.amount > 0 then
-        self.counting = {
-            remaining = event.amount,
-            step = math.max(5, math.ceil(event.amount / 60)),
-            timer = 0,
-        }
-        self.displayWin = event.amount
-        self.displayCredits = self.game.credits - event.amount
-    end
+    local coins = math.ceil(event.amount / PAYOUT_COIN)
+    self.counting = {
+        kind = "payout", remaining = event.amount, timer = 0, sound = "payout",
+        step = PAYOUT_COIN * math.ceil(coins / 25), interval = PAYOUT_INTERVAL,
+    }
 end
 
 function UI:finishCounting()
+    if self.counting.kind == "collect" then
+        self.payoutLockedUntil = self.time + PAYOUT_LOCK
+    end
     self.counting = nil
-    self.displayWin = 0
-    self.displayCredits = self.game.credits
+    self.payTableVisible = true
 end
 
--- Physical buttons: "left", 1..5, "right". What they do depends on the state.
+function UI:finishCongratulation()
+    local amount = self.congratulation.amount
+    self.congratulation = nil
+    self:countUp(amount)
+end
+
+---------------------------------------------------------------------------
+-- Input
+
+-- ids: 1-5 (VALITSE), tuplaus, pieni, suuri, panos, voitonmaksu, jako, coin1, coin5
 function UI:press(id)
     self.pressed[id] = PRESS_TIME
-    local state = self.game.state
-    if id == "left" then
-        if state == "ready" then
-            if self.game:changeBet() then self.sound:play("bet") end
-        elseif state == "won" then
-            self:startDouble()
-        end
-    elseif id == "right" then
-        if state == "ready" then
-            self:deal()
-        elseif state == "hold" then
-            self:drawFromDeck()
-        else
-            self:collect()
-        end
-    elseif state == "hold" then
-        local event = self.game:toggleHold(id)
-        if event then self.sound:play(event.held and "hold" or "release") end
-    elseif state == "double" and (id == 2 or id == 4) then
-        self:guess(id == 2 and "small" or "big")
-    end
-end
+    self.lastInput = self.time
+    if self.attract then self:stopAttract() end
 
--- Any button finishes a running win count first, then acts.
-function UI:pressWhenFree(id)
-    if self.counting then self:finishCounting() end
-    if self:busy() then return end
-    self:press(id)
-end
-
-function UI:keypressed(key)
-    if key == "k" then
-        self:insertCoin()
+    if id == "coin1" or id == "coin5" then
+        self:insertCoin(id == "coin1" and 1 or 5)
         return
     end
+    -- Any button finishes a running count. VOITONMAKSU stops there, so that
+    -- an extra press does not pay the winnings out.
+    if self.counting then
+        self:finishCounting()
+        if id == "voitonmaksu" then return end
+    end
+    if self.congratulation then
+        self:finishCongratulation()
+        return
+    end
+
     local state = self.game.state
-    if key == "tab" or key == "p" or key == "t" then
-        self:pressWhenFree("left")
-    elseif key == "space" or key == "return" or key == "kpenter" then
-        self:pressWhenFree("right")
-    elseif key == "v" and (state == "won" or state == "double") then
-        self:pressWhenFree("right")
-    elseif key == "left" and state == "double" then
-        self:pressWhenFree(2)
-    elseif key == "right" and state == "double" then
-        self:pressWhenFree(4)
-    else
-        local slot = tonumber(key)
-        if slot and slot >= 1 and slot <= 5 then
-            self:pressWhenFree(slot)
+    local isHold = type(id) == "number"
+    if self.dealer:busy() then
+        -- A card can be held as soon as it shows its face. Any other button
+        -- speeds up the dealing.
+        local slot = isHold and state == "hold" and self.dealer.slots[id]
+        if not slot or slot.back then
+            self.dealer:hurry()
+            return
         end
+    end
+
+    if isHold then
+        local event = self.game:toggleHold(id)
+        if event then self.sound:play(event.held and "hold" or "release") end
+    elseif id == "jako" then
+        if state == "hold" then self:drawFromDeck() elseif state == "ready" then self:deal() end
+    elseif id == "panos" then
+        if self.game:changeBet() then
+            self.highlight = nil
+            self.sound:play("bet")
+        end
+    elseif id == "tuplaus" then
+        self:startDouble()
+    elseif id == "voitonmaksu" then
+        if state == "won" then self:collect() else self:payOut() end
+    elseif id == "pieni" or id == "suuri" then
+        self:guess(id == "pieni" and "small" or "big")
+    end
+end
+
+local KEYS = {
+    j = "coin1", k = "coin5",
+    p = "panos", t = "tuplaus", v = "voitonmaksu",
+    left = "pieni", right = "suuri",
+}
+
+function UI:keypressed(key)
+    self.usingTouch = false
+    local state = self.game.state
+    local slot = tonumber(key)
+    if key == "space" or key == "return" or key == "kpenter" then
+        self:press(state == "won" and "voitonmaksu" or "jako")
+    elseif key == "tab" then
+        self:press(state == "won" and "tuplaus" or "panos")
+    elseif KEYS[key] then
+        self:press(KEYS[key])
+    elseif slot and slot >= 1 and slot <= 5 then
+        self:press(slot)
     end
 end
 
@@ -284,27 +261,21 @@ end
 
 -- x, y are in virtual canvas pixels.
 function UI:clicked(x, y)
-    for _, button in ipairs(self:buttons()) do
-        if hit(button, x, y) then
-            if button.id == "coin" then
-                self.pressed.coin = PRESS_TIME
-                self:insertCoin()
-            else
-                self:pressWhenFree(button.id)
-            end
+    for id, rect in pairs(self.L.buttons) do
+        if hit(rect, x, y) then
+            self:press(id)
             return
         end
     end
-    -- Tapping the RAHAA counter adds a coin too, for touch screens without K.
-    if hit(self.L.counters[3], x, y) then
-        self:insertCoin()
-        return
-    end
+    -- The original has no touch screen, but tapping a card is handy.
     if self.game.state == "hold" then
-        for i = 1, 5 do
-            local card = { x = self.L.cardX[i], y = self.L.cardY, w = Sprites.CARD_W, h = Sprites.CARD_H }
+        for slot = 1, 5 do
+            local card = {
+                x = self.L.picture.x + Picture.cardX(slot), y = self.L.picture.y + Picture.CARD_Y,
+                w = Picture.CARD_W, h = Picture.CARD_H,
+            }
             if hit(card, x, y) then
-                self:pressWhenFree(i)
+                self:press(slot)
                 return
             end
         end
@@ -316,377 +287,172 @@ end
 
 function UI:update(dt)
     self.time = self.time + dt
-
-    for _, slot in ipairs(self.slots) do
-        slot.flip = math.max(0, slot.flip - dt)
-    end
-    self.doubleFlip = math.max(0, self.doubleFlip - dt)
-
-    -- The tuplaus music plays while the machine waits for PIENI or ISO,
-    -- starting just after the double-up jingle.
-    local waitingForGuess = self.game.state == "double"
-        and self.time - (self.doubleStartedAt or 0) > 0.15
-    self.sound:setMusic(waitingForGuess)
     for id, t in pairs(self.pressed) do
         self.pressed[id] = t > dt and t - dt or nil
     end
 
-    if #self.queue > 0 then
-        self.queueTimer = self.queueTimer + dt
-        if self.queueTimer >= DEAL_INTERVAL then
-            self.queueTimer = 0
-            local i = table.remove(self.queue, 1)
-            self.slots[i].face = true
-            self.slots[i].flip = FLIP_TIME
-            self.sound:play("click")
-            if #self.queue == 0 then
-                self.afterReveal = { timer = FLIP_TIME, callback = self.onRevealDone }
-            end
-        end
+    self.dealer:update(dt)
+    self:updateCounting(dt)
+    if self.congratulation and self.time - self.congratulation.startedAt > CONGRATULATION_TIME then
+        self:finishCongratulation()
     end
+    self:updateAttract()
 
-    if self.afterReveal then
-        self.afterReveal.timer = self.afterReveal.timer - dt
-        if self.afterReveal.timer <= 0 then
-            local callback = self.afterReveal.callback
-            self.afterReveal = nil
-            if callback then callback() end
-        end
-    end
+    -- The tuplaus tune plays while the machine waits for PIENI or SUURI.
+    self.sound:setMusic(self.game.state == "double" and not self.dealer:busy())
+end
 
-    if self.revealing then
-        self.revealing.timer = self.revealing.timer - dt
-        if self.revealing.timer <= 0 then self:finishGuess() end
+function UI:updateCounting(dt)
+    local count = self.counting
+    if not count then return end
+    count.timer = count.timer + dt
+    local moved = false
+    while count.timer >= count.interval and count.remaining > 0 do
+        count.timer = count.timer - count.interval
+        count.remaining = math.max(0, count.remaining - count.step)
+        moved = true
     end
+    if moved then self.sound:play(count.sound) end
+    if count.remaining <= 0 then self:finishCounting() end
+end
 
-    if self.counting then
-        local count = self.counting
-        count.timer = count.timer + dt
-        local moved = false
-        while count.timer >= TICK_INTERVAL and count.remaining > 0 do
-            count.timer = count.timer - TICK_INTERVAL
-            local amount = math.min(count.step, count.remaining)
-            count.remaining = count.remaining - amount
-            self.displayWin = self.displayWin - amount
-            self.displayCredits = self.displayCredits + amount
-            moved = true
-        end
-        if moved then self.sound:play("tick") end
-        if count.remaining <= 0 then self:finishCounting() end
-    else
-        self.displayCredits = self.game.credits
+-- When nobody plays, the machine deals example hands and shows what they pay.
+function UI:updateAttract()
+    if self.attract then
+        if not self.dealer:busy() and self.time > self.attract.nextAt then self:dealExample() end
+    elseif self.game.state == "ready" and not self.counting and not self.congratulation
+        and not self.dealer:busy() and self.time - self.lastInput > ATTRACT_DELAY then
+        self.attract = { index = 0, nextAt = 0 }
+        self:dealExample()
     end
+end
 
-    self.marqueeX = self.marqueeX - 40 * dt
-    if self.marqueeX < -self:textWidth(MARQUEE) then
-        self.marqueeX = self.marqueeX + self:textWidth(MARQUEE)
-    end
+function UI:dealExample()
+    local attract = self.attract
+    attract.index = attract.index % #EXAMPLE_HANDS + 1
+    -- Viitoset cannot be made at the bets that have no joker.
+    if not poker.PAYTABLE[attract.index].pays[self.game.bet] then attract.index = attract.index + 1 end
+    self.highlight = nil
+    self.payTableVisible = false
+    self.dealer:deal(EXAMPLE_HANDS[attract.index], function()
+        self.payTableVisible = true
+        self.highlight = poker.PAYTABLE[attract.index].id
+        attract.nextAt = self.time + ATTRACT_HAND_TIME
+    end, { noShuffle = true })
+end
+
+function UI:stopAttract()
+    self.attract = nil
+    self.highlight = nil
+    self.payTableVisible = true
+    self.dealer:clear()
 end
 
 ---------------------------------------------------------------------------
--- Drawing
+-- What the screen and the lamps show
 
-function UI:render()
-    love.graphics.setFont(self.font)
-    love.graphics.setColor(C.screen)
-    love.graphics.rectangle("fill", 0, 0, self.L.w, self.L.screenH)
-
-    self:drawTitle()
-    self:drawPaytable()
-    self:drawCards()
-    self:drawHoldLabels()
-    self:drawMessage()
-    self:drawCounters()
-    self:drawBottomStrip()
-    self:drawScreenCorners()
-    self:drawPanel()
-end
-
-function UI:drawTitle()
-    local cx, y = self.L.w / 2, self.L.titleY
-    self:centred("KULTAPOKERI", cx + 2, y + 2, C.red, 2)
-    self:centred("KULTAPOKERI", cx, y, C.yellow, 2)
-end
-
-function UI:drawBox(x, y, w, h)
-    love.graphics.setColor(C.box)
-    love.graphics.rectangle("fill", x, y, w, h)
-    love.graphics.setColor(C.boxEdge)
-    love.graphics.rectangle("fill", x, y, w, 1)
-    love.graphics.rectangle("fill", x, y + h - 1, w, 1)
-    love.graphics.rectangle("fill", x, y, 1, h)
-    love.graphics.rectangle("fill", x + w - 1, y, 1, h)
-end
-
-function UI:drawPaytable()
-    local pay = self.L.pay
-    local PAY_X, PAY_Y, PAY_W, ROW_H = pay.x, pay.y, pay.w, pay.rowH
-    local height = #poker.PAYTABLE * ROW_H + 6
-    self:drawBox(PAY_X, PAY_Y, PAY_W, height)
-    local bet = self.game:bet()
-    for i, entry in ipairs(poker.PAYTABLE) do
-        local y = PAY_Y + 3 + (i - 1) * ROW_H
-        local amount = money(entry.multiplier * bet)
-        local nameColour, amountColour = C.yellow, C.white
-        if entry.id == self.winBlink then
-            if self:blinkOn(3) then
-                love.graphics.setColor(C.red)
-                love.graphics.rectangle("fill", PAY_X + 2, y, PAY_W - 4, ROW_H)
-                nameColour, amountColour = C.white, C.yellow
-            end
-        elseif entry.id == self.preview then
-            love.graphics.setColor(C.boxEdge)
-            love.graphics.rectangle("fill", PAY_X + 2, y, PAY_W - 4, ROW_H)
-            nameColour, amountColour = C.white, C.white
-        end
-        local nameX = PAY_X + 8
-        local amountX = PAY_X + PAY_W - 8 - self:textWidth(amount)
-        self:text(entry.name, nameX, y + 1, nameColour)
-        self:text(amount, amountX, y + 1, amountColour)
-        love.graphics.setColor(C.grey)
-        for dotX = nameX + self:textWidth(entry.name) + 4, amountX - 4, 4 do
-            love.graphics.rectangle("fill", dotX, y + 7, 1, 1)
-        end
-    end
-end
-
-function UI:drawCardImage(card, faceUp, flip, x, y)
-    local W = Sprites.CARD_W
-    local image = (faceUp and card) and self.sprites.cards[Sprites.key(card)] or self.sprites.back
-    local scaleX = 1
-    if flip > 0 then
-        local progress = 1 - flip / FLIP_TIME
-        if progress < 0.5 then
-            image = self.sprites.back
-            scaleX = 1 - progress * 2
-        else
-            scaleX = progress * 2 - 1
-        end
-    else
-        love.graphics.setColor(C.shadow)
-        love.graphics.rectangle("fill", x + 2, y + 2, W, Sprites.CARD_H)
-    end
-    love.graphics.setColor(1, 1, 1)
-    love.graphics.draw(image, x + W / 2, y, 0, scaleX, 1, W / 2, 0)
-end
-
-function UI:drawCards()
-    if self.cardArea == "double" then
-        self:drawDoubleArea()
-        return
-    end
-    for i = 1, 5 do
-        local slot = self.slots[i]
-        self:drawCardImage(self.game.hand[i], slot.face, slot.flip, self.L.cardX[i], self.L.cardY)
-    end
-end
-
-function UI:drawDoubleArea()
-    local cardY = self.L.cardY
-    local function choiceBox(i, label, range)
-        local x = self.L.cardX[i]
-        self:drawBox(x, cardY + 14, Sprites.CARD_W, 42)
-        self:centred(label, x + Sprites.CARD_W / 2, cardY + 22, C.yellow)
-        self:centred(range, x + Sprites.CARD_W / 2, cardY + 36, C.white)
-    end
-    choiceBox(2, "PIENI", "A - 6")
-    choiceBox(4, "ISO", "8 - K")
-    self:drawCardImage(self.doubleCard, self.doubleFace, self.doubleFlip, self.L.cardX[3], cardY)
-end
-
-function UI:drawHoldLabels()
-    if self.cardArea ~= "hand" or self.game.state ~= "hold" then return end
-    for i = 1, 5 do
-        if self.game.held[i] then
-            local x, y = self.L.cardX[i], self.L.holdLabelY
-            love.graphics.setColor(C.red)
-            love.graphics.rectangle("fill", x, y, Sprites.CARD_W, 10)
-            self:centred("LUKITTU", x + Sprites.CARD_W / 2, y + 1, C.white)
-        end
-    end
-end
-
-function UI:currentMessage()
-    if self.flash and self.time < self.flash.untilTime then
-        return self.flash.text, self.flash.colour, false
-    end
-    local game = self.game
-    if self:busy() then
-        return "", C.white, false
-    elseif self.counting then
-        return "VOITTO MAKSETAAN", C.yellow, false
-    elseif game.state == "ready" then
-        if game.credits < game:bet() then
-            return self:addMoneyHint(), C.lightRed, true
-        end
-        return "VALITSE PANOS JA PAINA JAKO", C.white, false
-    elseif game.state == "hold" then
-        return "LUKITSE KORTIT JA PAINA JAKO", C.white, false
+function UI:strip()
+    local game, count = self.game, self.counting
+    if self.congratulation then
+        return { left = "VOITIT", amount = self.congratulation.amount }
+    elseif count then
+        return { left = count.kind == "collect" and "VOITIT" or "MAKSU", amount = count.remaining }
+    elseif game.state == "double" or self.guessedStake then
+        local waiting = not self.dealer:busy()
+        return { left = "TUPLAUS", amount = self.guessedStake or game.win * 2, right = waiting and "PIENI/SUURI" or nil }
+    elseif self.dealer:busy() then
+        return {}   -- do not give the result away while the cards are moving
     elseif game.state == "won" then
-        if game:canDouble() then
-            return "VOITTO " .. money(game.win) .. " MK - TUPLAA VAI VOITOT?", C.yellow, false
-        end
-        return "VOITTO " .. money(game.win) .. " MK", C.yellow, false
-    elseif game.state == "double" then
-        return "PIENI VAI ISO?", C.cyan, true
+        return { left = "VOITIT", amount = game.win, right = "TUPLAATKO" }
+    elseif game.state == "ready" and not game:canDeal() and self.time % 1 < 0.6 then
+        return { message = game:money() > 0 and "PIENENNÄ PANOSTA" or "PUDOTA RAHAA" }
     end
-    return "", C.white, false
+    return {}
 end
 
-function UI:drawMessage()
-    local text, colour, blinks = self:currentMessage()
-    if blinks and not self:blinkOn(1.5) then return end
-    self:shadowed(text, self.L.w / 2, self.L.messageY, colour)
-end
+function UI:view()
+    local game, count = self.game, self.counting
+    local voitot = game.voitot - self.hiddenWin
+    if count then
+        voitot = voitot + (count.kind == "collect" and -count.remaining or count.remaining)
+    elseif self.congratulation then
+        voitot = voitot - self.congratulation.amount
+    end
 
-function UI:drawCounters()
-    local counters = {
-        { "PANOS", self.game:bet() },
-        { "VOITTO", self.displayWin },
-        { "RAHAA", self.displayCredits },
+    local congratulation = nil
+    if self.congratulation then
+        local shown = math.floor((self.time - self.congratulation.startedAt) / (CONGRATULATION_TIME / 3))
+        congratulation = CONGRATULATIONS[(self.congratulation.amount + shown) % #CONGRATULATIONS + 1]
+    end
+
+    return {
+        time = self.time,
+        pelit = game.pelit, voitot = voitot, bet = game.bet,
+        payTableVisible = self.payTableVisible,
+        highlight = self.highlight,
+        dealer = self.dealer,
+        held = (game.state == "hold" or self.showHeld) and game.held or nil,
+        strip = self:strip(),
+        congratulation = congratulation,
     }
-    for i, counter in ipairs(counters) do
-        local box = self.L.counters[i]
-        local cx = box.x + box.w / 2
-        self:drawBox(box.x, box.y, box.w, box.h)
-        self:centred(counter[1], cx, box.y + 3, C.cyan)
-        self:shadowed(money(counter[2]), cx, box.y + 16, C.yellow, 2)
-    end
 end
 
-function UI:drawBottomStrip()
-    if self.cardArea == "double" then
-        local history = self.game.doubleHistory
-        local shown = #history - (self.revealing and 1 or 0)
-        if shown <= 0 then return end
-        local y = self.L.bottomY
-        self:text("EDELLISET:", self.L.historyLabelX, y + 9, C.cyan)
-        for i = 1, shown do
-            local image = self.sprites.minis[Sprites.key(history[i])]
-            love.graphics.setColor(1, 1, 1)
-            love.graphics.draw(image, self.L.historyX + (i - 1) * 21, y + 2)
-        end
-        return
-    end
-    local y = self.L.bottomY
-    love.graphics.setScissor(6, y, self.L.w - 12, 30)
-    local width = self:textWidth(MARQUEE)
-    local x = math.floor(self.marqueeX)
-    while x < self.L.w do
-        self:text(MARQUEE, x, y + 12, C.yellow)
-        x = x + width
-    end
-    love.graphics.setScissor()
+local LABELS = {
+    tuplaus = { lines = { "TUPLAUS" }, colour = "red", hint = "T" },
+    pieni = { lines = { "PIENI", "1-6" }, colour = "red", hint = "<" },
+    suuri = { lines = { "SUURI", "8-13" }, colour = "red", hint = ">" },
+    panos = { lines = { "PANOS" }, colour = "blue", hint = "P" },
+    voitonmaksu = { lines = { "VOITON-", "MAKSU" }, colour = "yellow", hint = "V" },
+    jako = { lines = { "JAKO" }, colour = "green", hint = "SPACE" },
+    coin1 = { lines = { "PUDOTA", "1 MK" }, colour = "green" },
+    coin5 = { lines = { "PUDOTA", "5 MK" }, colour = "green" },
+}
+for slot = 1, 5 do
+    LABELS[slot] = { lines = { "VALITSE", tostring(slot) }, colour = "red" }
 end
 
--- Rounded black corners make the screen look like a CRT tube.
-function UI:drawScreenCorners()
-    local radius = 9
-    local W, H = self.L.w, self.L.screenH
-    love.graphics.setColor(0, 0, 0)
-    for row = 0, radius - 1 do
-        local dy = radius - row - 0.5
-        local inset = radius - math.floor(math.sqrt(radius * radius - dy * dy) + 0.5)
-        if inset > 0 then
-            love.graphics.rectangle("fill", 0, row, inset, 1)
-            love.graphics.rectangle("fill", W - inset, row, inset, 1)
-            love.graphics.rectangle("fill", 0, H - 1 - row, inset, 1)
-            love.graphics.rectangle("fill", W - inset, H - 1 - row, inset, 1)
-        end
+function UI:lit(id)
+    if id == "coin1" or id == "coin5" then
+        return self.game:money() > 0 or self.time % 1 < 0.6
     end
-end
+    if self.dealer:busy() and not self.attract then return false end
+    if self.counting or self.congratulation then return false end
 
-function UI:buttons()
     local game, state = self.game, self.game.state
-    local free = not self:busy()
+    if type(id) == "number" then
+        return state == "hold"
+    elseif id == "jako" then
+        return state == "hold" or game:canDeal()
+    elseif id == "panos" then
+        return state == "ready"
+    elseif id == "voitonmaksu" then
+        return state == "won" and self.time % 0.8 < 0.5 or game:canPayOut()
+    elseif id == "tuplaus" then
+        return state == "won" and self.time % 0.8 < 0.5
+    end
+    -- PIENI and SUURI take turns.
+    local pieniTurn = self.time % (2 * LAMP_BLINK) < LAMP_BLINK
+    return state == "double" and pieniTurn == (id == "pieni")
+end
+
+function UI:buttonList()
     local list = {}
-
-    local function place(button)
-        local rect = self.L.buttons[button.id]
-        button.x, button.y, button.w, button.h = rect.x, rect.y, rect.w, rect.h
-        return button
-    end
-
-    local left = place({ id = "left", hint = "TAB" })
-    if state == "won" then
-        left.label, left.colour, left.lit = "TUPLAA", BUTTON.red, game:canDouble()
-    else
-        left.label, left.colour, left.lit = "PANOS", BUTTON.blue, state == "ready"
-    end
-    table.insert(list, left)
-
-    for i = 1, 5 do
-        local button = place({ id = i, hint = tostring(i) })
-        if state == "double" then
-            if i == 2 or i == 4 then
-                button.label, button.colour, button.lit = i == 2 and "PIENI" or "ISO", BUTTON.orange, true
-            else
-                button.label, button.colour, button.lit = "", BUTTON.white, false
-            end
-        else
-            button.label, button.colour, button.lit = "LUKITSE", BUTTON.white, state == "hold"
-        end
-        table.insert(list, button)
-    end
-
-    local right = place({ id = "right", hint = "SPACE" })
-    if state == "won" or state == "double" then
-        right.label, right.colour, right.lit = "VOITOT", BUTTON.yellow, true
-    else
-        right.label, right.colour, right.lit = "JAKO", BUTTON.green, state == "hold" or game:canDeal()
-    end
-    table.insert(list, right)
-
-    for _, button in ipairs(list) do
-        button.lit = button.lit and free
-    end
-    -- Adding money works at any time, so the coin button is always lit.
-    if self.L.buttons.coin then
-        table.insert(list, place({ id = "coin", hint = "K", label = "+5 MK", colour = BUTTON.gold, lit = true }))
+    for id, rect in pairs(self.L.buttons) do
+        local label = LABELS[id]
+        table.insert(list, {
+            id = id, x = rect.x, y = rect.y, w = rect.w, h = rect.h,
+            -- A low button has room for one line only.
+            lines = #label.lines * 10 <= rect.h and label.lines or { table.concat(label.lines, " ") },
+            colour = label.colour, hint = label.hint,
+            lit = self:lit(id), pressed = self.pressed[id] ~= nil,
+        })
     end
     return list
 end
 
-function UI:drawPanel()
-    local top, W, H = self.L.screenH, self.L.w, self.L.h
-    love.graphics.setColor(0.05, 0.05, 0.06)
-    love.graphics.rectangle("fill", 0, top, W, H - top)
-    love.graphics.setColor(0.17, 0.17, 0.19)
-    love.graphics.rectangle("fill", 0, top + 2, W, H - top - 2)
-    love.graphics.setColor(0.30, 0.30, 0.34)
-    love.graphics.rectangle("fill", 0, top + 2, W, 1)
-
-    for _, button in ipairs(self:buttons()) do
-        self:drawButton(button)
-    end
-end
-
-function UI:drawButton(button)
-    local pressed = self.pressed[button.id] ~= nil
-    local y = button.y + (pressed and 1 or 0)
-    local x, w, h = button.x, button.w, button.h - 1
-    local body = button.lit and button.colour or dim(button.colour, 0.38)
-
-    love.graphics.setColor(0, 0, 0)
-    love.graphics.rectangle("fill", x, button.y + 1, w, button.h)
-    love.graphics.setColor(body)
-    love.graphics.rectangle("fill", x, y, w, h)
-    if not pressed then
-        love.graphics.setColor(1, 1, 1, button.lit and 0.55 or 0.15)
-        love.graphics.rectangle("fill", x, y, w, 1)
-        love.graphics.rectangle("fill", x, y, 1, h)
-    end
-    love.graphics.setColor(0, 0, 0, 0.35)
-    love.graphics.rectangle("fill", x, y + h - 2, w, 2)
-
-    local labelColour = button.lit and { 0.05, 0.05, 0.05 } or { 0, 0, 0, 0.55 }
-    -- Big touch buttons get double-size labels when the text fits.
-    local scale = (h >= 30 and self:textWidth(button.label, 2) <= w - 8) and 2 or 1
-    self:centred(button.label, x + w / 2, y + math.floor((h - 8 * scale) / 2), labelColour, scale)
-    -- Key hints mean nothing on a touch screen.
-    if self.L.hints and not self.usingTouch then
-        self:centred(button.hint, x + w / 2, self.L.hintY, { 0.45, 0.45, 0.50 })
-    end
+function UI:render()
+    self.cabinet:draw(self.L, self:buttonList(), not self.usingTouch)
+    self.screen:draw(self:view(), self.L.picture.x, self.L.picture.y)
 end
 
 return UI

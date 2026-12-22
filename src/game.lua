@@ -6,20 +6,20 @@
 --   ready   waiting for a new deal (bet can change)
 --   hold    first five cards dealt, player picks cards to hold
 --   won     a win is pending: collect it or double it
---   double  double-up card is face down, player guesses small or big
+--   double  double-up card is face down, player must guess small or big
 --
--- Money is in pennies (100 = 1,00 mk).
+-- Money is in whole marks and sits in two places, as on the original machine:
+-- `pelit` is money the player has inserted, `voitot` is collected wins.
 
 local poker = require("src.poker")
 
 local Game = {}
 Game.__index = Game
 
-Game.BETS = { 20, 40, 60, 80, 100 }
-Game.COIN = 500            -- one 5 mk coin
-Game.START_CREDITS = 2000
-Game.DOUBLE_LIMIT = 20000  -- no more doubling once the win reaches 200,00 mk
-Game.HISTORY_SIZE = 6
+Game.START_PELIT = 20
+Game.START_BET = 3
+Game.COINS = { 1, 5 }
+Game.DOUBLE_MAX = 50   -- a bigger win cannot be doubled and is collected at once
 
 local function defaultDeckSource(randomInt)
     return function(withJoker)
@@ -32,44 +32,51 @@ function Game.new(options)
     options = options or {}
     local self = setmetatable({}, Game)
     self.deckSource = options.deckSource or defaultDeckSource(options.randomInt)
-    self.credits = options.credits or Game.START_CREDITS
-    self.betIndex = #Game.BETS
+    self.pelit = options.pelit or Game.START_PELIT
+    self.voitot = options.voitot or 0
+    self.bet = Game.START_BET
     self.state = "ready"
     self.hand = {}
     self.held = { false, false, false, false, false }
     self.handId = nil
     self.win = 0
-    self.doubleHistory = {}
     return self
 end
 
-function Game:bet()
-    return Game.BETS[self.betIndex]
+function Game:money()
+    return self.pelit + self.voitot
+end
+
+function Game:usesJoker()
+    return self.bet >= poker.JOKER_MIN_BET
 end
 
 function Game:canDeal()
-    return self.state == "ready" and self.credits >= self:bet()
+    return self.state == "ready" and self:money() >= self.bet
 end
 
-function Game:canDouble()
-    return self.state == "won" and self.win < Game.DOUBLE_LIMIT
+function Game:canPayOut()
+    return self.state == "ready" and self.voitot > 0
 end
 
-function Game:insertCoin()
-    self.credits = self.credits + Game.COIN
-    return { type = "coin", amount = Game.COIN }
+function Game:insertCoin(value)
+    self.pelit = self.pelit + value
+    return { type = "coin", amount = value }
 end
 
 function Game:changeBet()
     if self.state ~= "ready" then return nil end
-    self.betIndex = self.betIndex % #Game.BETS + 1
-    return { type = "bet", bet = self:bet() }
+    self.bet = self.bet % poker.MAX_BET + 1
+    return { type = "bet", bet = self.bet }
 end
 
 function Game:deal()
     if not self:canDeal() then return nil end
-    self.credits = self.credits - self:bet()
-    self.deck = self.deckSource(true)
+    local fromPelit = math.min(self.pelit, self.bet)
+    self.pelit = self.pelit - fromPelit
+    self.voitot = self.voitot - (self.bet - fromPelit)
+
+    self.deck = self.deckSource(self:usesJoker())
     self.nextCard = 1
     self.hand = {}
     for i = 1, 5 do
@@ -79,7 +86,7 @@ function Game:deal()
     self.handId = nil
     self.win = 0
     self.state = "hold"
-    return { type = "deal", replaced = { 1, 2, 3, 4, 5 } }
+    return { type = "deal" }
 end
 
 function Game:takeCard()
@@ -104,22 +111,44 @@ function Game:draw()
         end
     end
     self.handId = poker.evaluate(self.hand)
-    self.win = poker.payout(self.handId, self:bet())
-    self.state = self.win > 0 and "won" or "ready"
-    return { type = "draw", replaced = replaced, handId = self.handId, win = self.win }
+    local win = poker.payout(self.handId, self.bet)
+    return {
+        type = "draw", replaced = replaced, handId = self.handId,
+        win = win, collected = self:settle(win),
+    }
+end
+
+-- Leaves a win pending, or collects it when it is too big to double.
+-- Returns true when the win was collected.
+function Game:settle(win)
+    self.win = win
+    self.state = win > 0 and "won" or "ready"
+    if win > Game.DOUBLE_MAX then
+        self:collect()
+        return true
+    end
+    return false
 end
 
 function Game:collect()
-    if self.state ~= "won" and self.state ~= "double" then return nil end
+    if self.state ~= "won" then return nil end
     local amount = self.win
-    self.credits = self.credits + amount
+    self.voitot = self.voitot + amount
     self.win = 0
     self.state = "ready"
     return { type = "collect", amount = amount }
 end
 
+-- Pays the collected wins out of the machine.
+function Game:payOut()
+    if not self:canPayOut() then return nil end
+    local amount = self.voitot
+    self.voitot = 0
+    return { type = "payout", amount = amount }
+end
+
 function Game:startDouble()
-    if not self:canDouble() then return nil end
+    if self.state ~= "won" then return nil end
     self.state = "double"
     return { type = "double_start", win = self.win }
 end
@@ -128,19 +157,9 @@ end
 function Game:guess(choice)
     if self.state ~= "double" then return nil end
     local card = self.deckSource(false)[1]
-    table.insert(self.doubleHistory, card)
-    if #self.doubleHistory > Game.HISTORY_SIZE then
-        table.remove(self.doubleHistory, 1)
-    end
     local won = poker.doubleUpWins(card, choice)
-    if won then
-        self.win = self.win * 2
-        self.state = "won"
-    else
-        self.win = 0
-        self.state = "ready"
-    end
-    return { type = "double_result", card = card, won = won, win = self.win }
+    local win = won and self.win * 2 or 0
+    return { type = "double_result", card = card, won = won, win = win, collected = self:settle(win) }
 end
 
 return Game

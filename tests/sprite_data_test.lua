@@ -17,9 +17,13 @@ end
 local mask = { ["#"] = true }
 for _, suit in ipairs({ "h", "d", "c", "s" }) do
     checkGrid("pip " .. suit, data.pips[suit], mask, 7, 7)
-    checkGrid("corner suit " .. suit, data.cornerSuits[suit], mask, 5, 5)
+    checkGrid("suit " .. suit, data.suits[suit], mask, 9, 10)
 end
-checkGrid("star", data.star, mask, 5, 5)
-for _, name in ipairs({ "J", "Q", "K", "JOKER" }) do
+for _, name in ipairs({ "J", "Q", "K" }) do
     checkGrid("face " .. name, data.faces[name], data.FACE_COLOURS, data.FACE_W, data.FACE_H)
+end
+checkGrid("joker", data.joker, data.FACE_COLOURS, data.JOKER_W, data.JOKER_H)
+checkGrid("coin MK", data.coinMk, mask, 10, 5)
+for letter in ("KULTAPOERI"):gmatch(".") do
+    checkGrid("title " .. letter, data.title[letter], mask, #data.title[letter][1], data.TITLE_H)
 end

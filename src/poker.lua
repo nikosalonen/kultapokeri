@@ -7,16 +7,23 @@ local M = {}
 
 M.SUITS = { "h", "d", "c", "s" }
 
--- Best hand first. Multiplier is paid on the bet.
+-- The joker is in the deck only from this bet up.
+M.JOKER_MIN_BET = 3
+M.MAX_BET = 5
+
+-- Best hand first. pays[bet] is the win in marks for bets 1-5; false means the
+-- hand cannot be made at that bet, because five of a kind needs the joker.
+-- Sources are in docs/superpowers/specs. The 2 mk wins for three of a kind and
+-- two pairs (6 mk) are a guess.
 M.PAYTABLE = {
-    { id = "five_kind",      name = "VIITOSET",    multiplier = 50 },
-    { id = "straight_flush", name = "VÄRISUORA",   multiplier = 30 },
-    { id = "four_kind",      name = "NELOSET",     multiplier = 15 },
-    { id = "full_house",     name = "TÄYSKÄSI",    multiplier = 8 },
-    { id = "flush",          name = "VÄRI",        multiplier = 5 },
-    { id = "straight",       name = "SUORA",       multiplier = 4 },
-    { id = "three_kind",     name = "KOLMOSET",    multiplier = 2 },
-    { id = "two_pair",       name = "KAKSI PARIA", multiplier = 1 },
+    { id = "five_kind",      name = "VIITOSET",    pays = { false, false, 60, 80, 100 } },
+    { id = "straight_flush", name = "VÄRISUORA",   pays = { 20, 40, 60, 80, 100 } },
+    { id = "four_kind",      name = "NELOSET",     pays = { 15, 30, 45, 60, 75 } },
+    { id = "full_house",     name = "TÄYSKÄSI",    pays = { 10, 20, 30, 40, 50 } },
+    { id = "flush",          name = "VÄRI",        pays = { 5, 10, 15, 20, 25 } },
+    { id = "straight",       name = "SUORA",       pays = { 4, 8, 12, 16, 20 } },
+    { id = "three_kind",     name = "KOLMOSET",    pays = { 3, 6, 6, 8, 10 } },
+    { id = "two_pair",       name = "KAKSI PARIA", pays = { 3, 6, 6, 8, 10 } },
 }
 
 local byId = {}
@@ -126,13 +133,33 @@ function M.evaluate(hand)
     return best
 end
 
--- Amount won for a hand at the given bet (both in pennies).
-function M.payout(handId, bet)
-    local entry = M.entry(handId)
-    return entry and entry.multiplier * bet or 0
+-- True when the fifth card can still change what the hand pays, so turning it
+-- over is worth some suspense.
+function M.lastCardMatters(fourCards, withJoker)
+    local inHand = {}
+    for _, card in ipairs(fourCards) do
+        inHand[card.joker and "joker" or (card.rank .. card.suit)] = true
+    end
+    local hand = { fourCards[1], fourCards[2], fourCards[3], fourCards[4] }
+    local first, seenOne = nil, false
+    for _, card in ipairs(M.newDeck(withJoker)) do
+        if not inHand[card.joker and "joker" or (card.rank .. card.suit)] then
+            hand[5] = card
+            local result = M.evaluate(hand)
+            if seenOne and result ~= first then return true end
+            first, seenOne = result, true
+        end
+    end
+    return false
 end
 
--- Double-up ("tuplaus"): small is A-6 (ace counts as 1), big is 8-K.
+-- Marks won for a hand at the given bet (1-5).
+function M.payout(handId, bet)
+    local entry = M.entry(handId)
+    return entry and entry.pays[bet] or 0
+end
+
+-- Double-up ("tuplaus"): small is 1-6 (ace counts as 1), big is 8-13.
 -- A seven loses whichever way you guessed.
 function M.doubleUpWins(card, choice)
     local value = card.rank == 14 and 1 or card.rank

@@ -1,10 +1,10 @@
 -- Hand-drawn pixel art as text grids. '.' is transparent.
--- Pips and corner suits are masks ('#'), tinted with the suit colour when drawn.
--- Face cards use the colour letters in FACE_COLOURS; 'c' and 'd' are the
--- clothing colour and its shade, which follow the suit (red or blue).
+-- Pips and suits are masks ('#'), tinted with the suit colour when drawn.
+-- Picture cards use the colour letters in FACE_COLOURS.
 
 local M = {}
 
+-- Small pips on the centre panel of a card.
 M.pips = {
     h = { ".##.##.", "#######", "#######", "#######", ".#####.", "..###..", "...#..." },
     d = { "...#...", "..###..", ".#####.", "#######", ".#####.", "..###..", "...#..." },
@@ -12,157 +12,195 @@ M.pips = {
     s = { "...#...", "..###..", ".#####.", "#######", "#######", "##.#.##", "..###.." },
 }
 
-M.cornerSuits = {
-    h = { ".#.#.", "#####", "#####", ".###.", "..#.." },
-    d = { "..#..", ".###.", "#####", ".###.", "..#.." },
-    c = { ".###.", ".###.", "#####", "#.#.#", "..#.." },
-    s = { "..#..", ".###.", "#####", "#.#.#", "..#.." },
+-- Big suits under the corner rank.
+M.suits = {
+    h = { ".##...##.", "####.####", "#########", "#########", "#########",
+          ".#######.", "..#####..", "...###...", "....#....", "....#...." },
+    d = { "....#....", "...###...", "..#####..", ".#######.", "#########",
+          "#########", ".#######.", "..#####..", "...###...", "....#...." },
+    c = { "...###...", "..#####..", "..#####..", "...###...", ".##.#.##.",
+          "#########", "#########", ".##.#.##.", "....#....", "..#####.." },
+    s = { "....#....", "...###...", "..#####..", ".#######.", "#########",
+          "#########", "###.#.###", ".#..#..#.", "...###...", "..#####.." },
 }
-
-M.star = { "..#..", "#####", ".###.", ".#.#.", "#...#" }
-
-M.FACE_W, M.FACE_H = 22, 28
 
 M.FACE_COLOURS = {
-    k = { 0.10, 0.10, 0.10 },  -- outline
-    w = { 1.00, 1.00, 1.00 },  -- white
-    s = { 1.00, 0.80, 0.60 },  -- skin
-    y = { 1.00, 0.85, 0.10 },  -- gold
-    r = { 0.85, 0.05, 0.05 },  -- red
-    b = { 0.05, 0.15, 0.75 },  -- blue
-    h = { 0.45, 0.22, 0.05 },  -- brown hair
-    o = { 0.95, 0.60, 0.10 },  -- blonde hair
-    g = { 0.62, 0.62, 0.66 },  -- grey beard
-    c = { 1, 0, 1 },           -- clothing, replaced per suit
-    d = { 1, 0, 1 },           -- clothing shade, replaced per suit
+    k = { 0.08, 0.08, 0.10 },  -- outline
+    w = { 1.00, 1.00, 1.00 },
+    s = { 1.00, 0.84, 0.68 },  -- skin
+    y = { 0.98, 0.82, 0.10 },
+    g = { 0.10, 0.58, 0.20 },
+    r = { 0.84, 0.08, 0.12 },
+    b = { 0.12, 0.26, 0.78 },
+    o = { 0.90, 0.50, 0.08 },  -- light hair
+    h = { 0.42, 0.22, 0.08 },  -- dark hair
 }
 
-local function face(prefix, inner, suffix) return prefix .. inner .. suffix end
+-- Turns the left half of a drawing (10 columns and the middle one) into full
+-- 21-pixel rows. swap = { r = "g" } recolours the mirrored half.
+local function mirrored(rows, swap)
+    local full = {}
+    for i, row in ipairs(rows) do
+        local right = row:sub(1, 10):reverse()
+        if swap then right = right:gsub(".", swap) end
+        full[i] = row .. right
+    end
+    return full
+end
 
-M.faces = {}
+M.FACE_W, M.FACE_H = 21, 22
 
-M.faces.K = {
-    "......y...yy...y......",
-    "......yy..yy..yy......",
-    "......yyyyyyyyyy......",
-    "......yryyrryyry......",
-    "......yyyyyyyyyy......",
-    face(".....h", "ssssssssss", "h....."),
-    face(".....h", "skksssskks", "h....."),
-    face(".....h", "skssssssks", "h....."),
-    face(".....h", "sssskkssss", "h....."),
-    face(".....h", "sgggssgggs", "h....."),
-    face(".....h", "gggrrrrggg", "h....."),
-    face(".....h", "gggggggggg", "h....."),
-    "......gggggggggg......",
-    ".......gggggggg.......",
-    "..ccc...gggggg...ccc..",
-    ".ccccccc.gggg.ccccccc.",
-    "cccccccc" .. "wwggww" .. "cccccccc",
-    "cccccccc" .. "wwyyww" .. "cccccccc",
-    "cdcccccc" .. "wyyyyw" .. "ccccccdc",
-    "cdcycccc" .. "wwyyww" .. "ccccycdc",
-    "cdcyycccc" .. "wwww" .. "ccccyycdc",
-    "cdccyyccc" .. "wwww" .. "cccyyccdc",
-    "cdcccyycc" .. "wwww" .. "ccyycccdc",
-    "cdccccyyc" .. "wwww" .. "cyyccccdc",
-    "cdcccccyy" .. "wwww" .. "yycccccdc",
-    "cdccccccy" .. "wwww" .. "yccccccdc",
-    "cdccccccc" .. "wwww" .. "cccccccdc",
-    "cdccccccc" .. "wwww" .. "cccccccdc",
+-- Upper halves of the picture cards. The lower half is the same, upside down.
+M.faces = {
+    J = mirrored({
+        "....kkkkkkk",
+        "...kggggggg",
+        "...kgyggygg",
+        "...kkkkkkkk",
+        "....ooossss",
+        "...oosssss" .. "s",
+        "...ooskkss" .. "s",
+        "...oossksss",
+        "...oosssss" .. "k",
+        "...ooosssss",
+        "....ooossrr",
+        "....ooossss",
+        "...kkkwwsss",
+        ".kkgggkwwww",
+        "kgggygggkyy",
+        "kggyyygggkr",
+        "kgggygggykr",
+        "kwwwggggykr",
+        "kyyyyyyyyyk",
+        "krryrryrrky",
+        "kyyyyyyyyyk",
+        "kggggggkrrk",
+    }, { g = "r", r = "g" }),
+    Q = mirrored({
+        "......y..y.",
+        "......yy.yy",
+        "......yyyyy",
+        "......yryby",
+        "....ooooooo",
+        "...oooossss",
+        "...oosssss" .. "s",
+        "...ooskkss" .. "s",
+        "...oossksss",
+        "...oosssss" .. "k",
+        "...oosssss" .. "s",
+        "...oooosrrr",
+        "...ooooosss",
+        "..kkkkkwsss",
+        ".kbbbbbkwww",
+        "kbbbybbbkww",
+        "kbbyyybbbky",
+        "kbbbybbbbkr",
+        "kwwwbbbbykr",
+        "kyyyyybbyky",
+        "krrryybykrr",
+        "kbbbbbbykrr",
+    }, { b = "r", r = "b" }),
+    K = mirrored({
+        ".....y....y",
+        ".....yy..yy",
+        ".....yyyyyy",
+        ".....yryyby",
+        ".....kkkkkk",
+        "....hhsssss",
+        "....hssssss",
+        "....hskksss",
+        "....hssksss",
+        "....hsssssk",
+        "....hhhsrrr",
+        "....hhhhhhh",
+        ".....hhhhhh",
+        "..kkkkhhhhh",
+        ".krrrrkwhhh",
+        "krrrbrrkwwh",
+        "krrbbbrrkyy",
+        "krrrbrrrkby",
+        "kwwwrrrrykb",
+        "kyyyyyrryky",
+        "kbbbyyryykr",
+        "krrrrrrryky",
+    }, { r = "b", b = "r" }),
 }
 
-M.faces.Q = {
-    ".......y..yy..y.......",
-    ".......yyyyyyyy.......",
-    ".......yryyyyry.......",
-    ".....oooooooooooo.....",
-    face("....oo", "osssssssso", "oo...."),
-    face("....oo", "skksssskks", "oo...."),
-    face("....oo", "skssssssks", "oo...."),
-    face("....oo", "srsskkssrs", "oo...."),
-    face("....oo", "sssrrrrsss", "oo...."),
-    face("....oo", "ssssssssss", "oo...."),
-    face("....ooo", "ssssssss", "ooo...."),
-    face("....oooo", "ssssss", "oooo...."),
-    face("...oooo", "wwssssww", "oooo..."),
-    face(".ccccccc", "wyyyyw", "ccccccc."),
-    face("ccccccc", "wwyrryww", "ccccccc"),
-    face("ccdcccc", "cwwwwwwc", "ccccdcc"),
-    "ccdcccccc" .. "wwww" .. "ccccccdcc",
-    "ccdcccccy" .. "wwww" .. "ycccccdcc",
-    "ccdccccyy" .. "wwww" .. "yyccccdcc",
-    "ccdcccyyc" .. "wwww" .. "cyycccdcc",
-    "ccdccyycc" .. "wwww" .. "ccyyccdcc",
-    "ccdcyyccc" .. "wwww" .. "cccyycdcc",
-    "ccdyycccc" .. "wwww" .. "ccccyydcc",
-    "ccdcccccc" .. "wwww" .. "ccccccdcc",
-    "ccdcccccc" .. "wwww" .. "ccccccdcc",
-    "ccdcccccc" .. "wwww" .. "ccccccdcc",
-    "ccdcccccc" .. "wwww" .. "ccccccdcc",
-    "ccdcccccc" .. "wwww" .. "ccccccdcc",
-}
+-- The joker fills the whole panel: a jester in red and green.
+M.JOKER_W, M.JOKER_H = 21, 44
+M.joker = mirrored({
+    "...........",
+    ".yy........",
+    ".yyrr......",
+    "...rrrr....",
+    "....rrrrr..",
+    "....rrrrrr.",
+    ".....rrrrrr",
+    ".....rrrrrr",
+    "....yyyyyyy",
+    "....kkkkkkk",
+    ".....ssssss",
+    ".....skksss",
+    ".....swksss",
+    ".....ssssss",
+    ".....srsssr",
+    ".....ssssss",
+    ".....skssss",
+    ".....sskkkk",
+    "......srrrr",
+    "......sssss",
+    ".......ssss",
+    "..y.y.yssss",
+    "..rrgrrgrrg",
+    ".yrrgrrgrrg",
+    "yrrrggrrgrg",
+    ".yrryrgrrgr",
+    "...y..rrryr",
+    "..kkkrrrrry",
+    ".krrrrrrrrk",
+    "krrryrrrrry",
+    "krryyyrrrrk",
+    "krrryrrrrry",
+    "krrrrrkrrrk",
+    "krrrrkrrrry",
+    "krrrrkrryrk",
+    "ksskkkryyyy",
+    ".sskkrrryrk",
+    "....krrrrry",
+    "....kyyyyyy",
+    "....krrrrrk",
+    "...krrrrrrk",
+    "...krrryrrk",
+    "...krrrrrrk",
+    "...kkkkkkkk",
+}, { r = "g", g = "r" })
 
-M.faces.J = {
-    "...............rr.....",
-    "..............rr......",
-    "......cccccccc" .. "rr" .. "......",
-    ".....cccccccccccc.....",
-    face("....cc", "yyyyyyyyyy", "cc...."),
-    ".....hhhhhhhhhhhh.....",
-    face(".....h", "hhsssssshh", "h....."),
-    face(".....h", "skksssskks", "h....."),
-    face(".....h", "skssssssks", "h....."),
-    face(".....h", "sssskkssss", "h....."),
-    face(".....h", "sshhsshhss", "h....."),
-    face(".....h", "sssrrrrsss", "h....."),
-    face("......h", "ssssssss", "h......"),
-    "........ssssss........",
-    face("..cccccc", "wwwwww", "cccccc.."),
-    face(".cccccccc", "wyyw", "cccccccc."),
-    face("ccccccccc", "wyyw", "ccccccccc"),
-    face("ccdcccccc", "cyyc", "ccccccdcc"),
-    face("ccdcccccc", "cccc", "ccccccdcc"),
-    face("ccdcccccc", "cyyc", "ccccccdcc"),
-    face("ccdcccccc", "cccc", "ccccccdcc"),
-    "yyyyyyyyyyyyyyyyyyyyyy",
-    face("ccdcccccc", "cyyc", "ccccccdcc"),
-    face("ccdcccccc", "cccc", "ccccccdcc"),
-    face("ccdcccccc", "cccc", "ccccccdcc"),
-    face("ccdcccccc", "cccc", "ccccccdcc"),
-    face("ccdcccccc", "cccc", "ccccccdcc"),
-    face("ccdcccccc", "cccc", "ccccccdcc"),
-}
+-- "MK" small enough to fit inside the PANOS coin.
+M.coinMk = { "#...#.#..#", "##.##.#.#.", "#.#.#.##..", "#...#.#.#.", "#...#.#..#" }
 
-M.faces.JOKER = {
-    "yy..................yy",
-    "yyb................ryy",
-    ".bb................rr.",
-    "..bbb............rrr..",
-    "...bbbb........rrrr...",
-    "....bbbbb....rrrrr....",
-    ".....bbbbbbrrrrrr.....",
-    "......yyyyyyyyyy......",
-    face(".....k", "ssssssssss", "k....."),
-    face(".....k", "skksssskks", "k....."),
-    face(".....k", "skssssssks", "k....."),
-    face(".....k", "srsskkssrs", "k....."),
-    face(".....k", "skssssssks", "k....."),
-    face(".....k", "sskrrrrkss", "k....."),
-    face("......k", "ssssssss", "k......"),
-    "........kssssk........",
-    "yryryryryryryryryryryr",
-    ".yryryryryryryryryryr.",
-    "bbbbbbbbbb" .. "yy" .. "rrrrrrrrrr",
-    "bbbbbbbbbb" .. "br" .. "rrrrrrrrrr",
-    "bbbbbbbbbb" .. "yy" .. "rrrrrrrrrr",
-    "bbbbbbbbbb" .. "br" .. "rrrrrrrrrr",
-    "bbbbbbbbbb" .. "yy" .. "rrrrrrrrrr",
-    "bbbbbbbbbb" .. "br" .. "rrrrrrrrrr",
-    "bbbbbbbbbb" .. "yy" .. "rrrrrrrrrr",
-    "bbbbbbbbbb" .. "br" .. "rrrrrrrrrr",
-    "bbbbbbbbbb" .. "yy" .. "rrrrrrrrrr",
-    "bbbbbbbbbb" .. "br" .. "rrrrrrrrrr",
+-- Slab-serif letters for the name on the cabinet.
+M.TITLE_H = 14
+M.title = {
+    K = { "######..####", "######..####", ".####..###..", ".####.###...", ".#######....", ".######.....", ".######.....",
+          ".#######....", ".####.###...", ".####..###..", ".####..####.", ".####...###.", "######.#####", "######.#####" },
+    U = { "#####.#####", "#####.#####", ".###...###.", ".###...###.", ".###...###.", ".###...###.", ".###...###.",
+          ".###...###.", ".###...###.", ".###...###.", ".###...###.", ".####.####.", "..#######..", "...#####..." },
+    L = { "######.....", "######.....", ".####......", ".####......", ".####......", ".####......", ".####......",
+          ".####......", ".####......", ".####....##", ".####....##", ".####...###", "###########", "###########" },
+    T = { "###########", "###########", "##..###..##", "##..###..##", "....###....", "....###....", "....###....",
+          "....###....", "....###....", "....###....", "....###....", "....###....", "..#######..", "..#######.." },
+    A = { "....####....", "....####....", "...######...", "...##.###...", "...##.###...", "..##..####..", "..##...###..",
+          "..##...###..", ".#########..", ".#########..", ".##.....###.", ".##.....###.", "####...#####", "####...#####" },
+    P = { "#########..", "##########.", ".####..####", ".####...###", ".####...###", ".####...###", ".####..####",
+          ".#########.", ".########..", ".####......", ".####......", ".####......", "######.....", "######....." },
+    O = { "...#####...", ".#########.", ".####.####.", "####...####", "###.....###", "###.....###", "###.....###",
+          "###.....###", "###.....###", "###.....###", "####...####", ".####.####.", ".#########.", "...#####..." },
+    E = { "###########", "###########", ".####....##", ".####....##", ".####..#..#", ".####.##...", ".#######...",
+          ".#######...", ".####.##...", ".####..#..#", ".####....##", ".####....##", "###########", "###########" },
+    R = { "#########...", "##########..", ".####..####.", ".####...###.", ".####...###.", ".####..####.", ".#########..",
+          ".########...", ".####.###...", ".####..###..", ".####..###..", ".####..####.", "######..####", "######...###" },
+    I = { "######", "######", ".####.", ".####.", ".####.", ".####.", ".####.",
+          ".####.", ".####.", ".####.", ".####.", ".####.", "######", "######" },
 }
 
 return M

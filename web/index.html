@@ -28,9 +28,9 @@
       justify-content: center;
     }
     #loadingCanvas {
-      width: min(100vw, calc(100vh * 800 / 700));
+      width: min(100vw, calc(100vh * 1120 / 720));
       height: auto;
-      aspect-ratio: 800 / 700;
+      aspect-ratio: 1120 / 720;
     }
     /* The game canvas fills the page. The game window is resizable, so LÖVE
        follows the canvas size and the game scales the machine itself. */
@@ -45,18 +45,18 @@
   </style>
 </head>
 <body>
-  <canvas id="loadingCanvas" width="800" height="700" oncontextmenu="event.preventDefault()"></canvas>
+  <canvas id="loadingCanvas" width="1120" height="720" oncontextmenu="event.preventDefault()"></canvas>
   <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
 
   <script>
     var loadingContext = document.getElementById("loadingCanvas").getContext("2d");
     function drawLoadingText(text) {
       var canvas = loadingContext.canvas;
-      loadingContext.fillStyle = "#0000a0";
+      loadingContext.fillStyle = "#08080a";
       loadingContext.fillRect(0, 0, canvas.width, canvas.height);
       loadingContext.textAlign = "center";
       loadingContext.font = "bold 48px monospace";
-      loadingContext.fillStyle = "#ffff55";
+      loadingContext.fillStyle = "#fab82e";
       loadingContext.fillText("KULTAPOKERI", canvas.width / 2, canvas.height / 2 - 30);
       loadingContext.font = "24px monospace";
       loadingContext.fillStyle = "#ffffff";

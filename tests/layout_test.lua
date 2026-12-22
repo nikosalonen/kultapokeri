@@ -1,20 +1,22 @@
 local T = require("tests.lib")
 local Layout = require("src.layout")
+local Picture = require("src.picture")
 local test, eq, truthy = T.test, T.eq, T.truthy
 
-local function inside(rect, L, label)
-    truthy(rect.x >= 0 and rect.y >= 0, label .. " starts on canvas")
-    truthy(rect.x + rect.w <= L.w and rect.y + rect.h <= L.h, label .. " ends on canvas")
+local function inside(rect, outer, label)
+    local x, y = outer.x or 0, outer.y or 0
+    truthy(rect.x >= x and rect.y >= y, label .. " starts inside")
+    truthy(rect.x + rect.w <= x + outer.w and rect.y + rect.h <= y + outer.h, label .. " ends inside")
 end
 
 local function overlaps(a, b)
     return a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h
 end
 
-test("a wide window gets the 400x350 landscape machine", function()
-    local L = Layout.fit(800, 700)
+test("a wide window gets the landscape machine", function()
+    local L = Layout.fit(1120, 720)
     eq(L.kind, "landscape")
-    eq(L.w, 400); eq(L.h, 350)
+    eq(L.w, 560); eq(L.h, 360)
 end)
 
 test("a tall phone screen gets the portrait machine", function()
@@ -29,30 +31,37 @@ test("portrait height follows the screen shape within limits", function()
     eq(Layout.fit(500, 600).h, Layout.PORTRAIT_MIN_H, "at least the minimum")
 end)
 
-test("portrait has a coin button, landscape does not", function()
-    truthy(Layout.fit(390, 844).buttons.coin, "portrait coin")
-    eq(Layout.fit(800, 700).buttons.coin, nil)
+test("cards, pay table and strips fit in the picture without touching", function()
+    for slot = 1, 5 do
+        inside({ x = Picture.cardX(slot), y = Picture.CARD_Y, w = Picture.CARD_W, h = Picture.CARD_H },
+            { w = Picture.W, h = Picture.STRIP_Y }, "card " .. slot)
+    end
+    truthy(Picture.DECK_Y >= Picture.TOP_H, "deck below the top strip")
+    truthy(Picture.DECK_Y + Picture.CARD_H <= Picture.CARD_Y, "deck above the cards")
+    truthy(Picture.PAY_Y + 8 * Picture.PAY_ROW_H <= Picture.CARD_Y, "pay table above the cards")
+    truthy(Picture.DECK_X + Picture.CARD_W < Picture.PAY_X, "deck left of the pay table")
+    eq(Picture.STRIP_Y + Picture.STRIP_H, Picture.H, "strip ends the picture")
 end)
 
-local sizes = { { 800, 700 }, { 1440, 900 }, { 844, 390 }, { 390, 844 }, { 360, 640 }, { 430, 932 }, { 768, 1024 } }
+local sizes = { { 1120, 720 }, { 1440, 900 }, { 800, 700 }, { 844, 390 }, { 390, 844 }, { 390, 664 },
+    { 360, 640 }, { 430, 932 }, { 768, 1024 }, { 320, 400 } }
 for _, size in ipairs(sizes) do
     local name = size[1] .. "x" .. size[2]
-    test(name .. ": cards, counters and buttons fit on the canvas", function()
+    test(name .. ": every part fits on the canvas", function()
         local L = Layout.fit(size[1], size[2])
-        for i = 1, 5 do
-            inside({ x = L.cardX[i], y = L.cardY, w = Layout.CARD_W, h = Layout.CARD_H }, L, "card " .. i)
+        inside({ x = L.picture.x, y = L.picture.y, w = Picture.W, h = Picture.H }, L.glass, "picture")
+        for _, part in ipairs({ "glass", "header", "banner", "payPanel", "emblem", "rulesPanel", "lower" }) do
+            if L[part] then inside(L[part], L, part) end
         end
-        for i, box in ipairs(L.counters) do inside(box, L, "counter " .. i) end
         for id, button in pairs(L.buttons) do inside(button, L, "button " .. tostring(id)) end
+        if L.lower then truthy(L.lower.h >= 0, "lower cabinet height") end
     end)
 
-    test(name .. ": buttons sit below the screen and do not overlap", function()
+    test(name .. ": all 13 buttons are there, clear of the screen and each other", function()
         local L = Layout.fit(size[1], size[2])
-        local list = {}
-        for id, button in pairs(L.buttons) do
-            truthy(button.y >= L.screenH, "button " .. tostring(id) .. " below screen")
-            table.insert(list, { id = id, rect = button })
-        end
+        local list = { { id = "screen", rect = L.glass }, { id = "banner", rect = L.banner }, { id = "header", rect = L.header } }
+        for id, button in pairs(L.buttons) do table.insert(list, { id = id, rect = button }) end
+        eq(#list, 3 + 13, "count")
         for a = 1, #list do
             for b = a + 1, #list do
                 truthy(not overlaps(list[a].rect, list[b].rect),
@@ -60,9 +69,14 @@ for _, size in ipairs(sizes) do
             end
         end
     end)
-
-    test(name .. ": the machine fills the window at a scale of at least 1", function()
-        local L = Layout.fit(size[1], size[2])
-        truthy(math.min(size[1] / L.w, size[2] / L.h) >= 0.99, "scale")
-    end)
 end
+
+test("buttons on a phone held upright are big enough for a thumb", function()
+    for _, size in ipairs({ { 390, 844 }, { 390, 664 }, { 360, 640 } }) do
+        local L = Layout.fit(size[1], size[2])
+        local scale = math.min(size[1] / L.w, size[2] / L.h)
+        for id, button in pairs(L.buttons) do
+            truthy(button.w * scale >= 44 and button.h * scale >= 38, "button " .. tostring(id))
+        end
+    end
+end)
