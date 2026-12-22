@@ -31,7 +31,16 @@ for _, name in ipairs({ "J", "Q", "K" }) do
     end
 end
 checkGrid("joker", data.joker, data.FACE_COLOURS, data.JOKER_W, data.JOKER_H)
+checkGrid("Jokeripokeri's joker", data.jokeriJoker, data.FACE_COLOURS, data.JOKER_W, data.JOKER_H)
+test("sprite: Jokeripokeri's joker wears blue and yellow, and only the mouth is red", function()
+    for i, row in ipairs(data.jokeriJoker) do
+        T.truthy(not row:find("g"), "row " .. i .. " has green")
+        T.truthy(i >= 10 and i <= 20 or not row:find("r"), "row " .. i .. " has red clothes")
+    end
+    local all = table.concat(data.jokeriJoker)
+    T.truthy(all:find("b") and all:find("y"))
+end)
 checkGrid("coin MK", data.coinMk, mask, 10, 5)
-for letter in ("KULTAPOERI"):gmatch(".") do
+for letter in ("JKULTAPOERI"):gmatch(".") do
     checkGrid("title " .. letter, data.title[letter], mask, #data.title[letter][1], data.TITLE_H)
 end

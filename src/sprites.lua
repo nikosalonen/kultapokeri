@@ -2,6 +2,8 @@
 local data = require("src.sprite_data")
 local poker = require("src.poker")
 local Picture = require("src.picture")
+local Machines = require("src.machines")
+local Themes = require("src.themes")
 
 local M = {}
 
@@ -13,7 +15,6 @@ M.SUIT_COLOURS = { h = RED, d = RED, c = BLACK, s = BLACK }
 
 local PAPER = { 0.97, 0.97, 0.98 }
 local PANEL = { 0.97, 0.94, 0.62 }
-local BACK_RED = { 0.70, 0.06, 0.16 }
 
 -- The pale yellow panel in the middle of every card.
 local PANEL_X, PANEL_Y, PANEL_W, PANEL_H = 13, 20, 25, 46
@@ -82,21 +83,21 @@ local function cardShape(colourAt)
     return pixels
 end
 
--- Red back: white border, thin red frame, a band of white triangles, and a
--- light window in the middle with a red diamond.
-local function backColour(x, y, margin)
+-- The back: white border, thin coloured frame, a band of white triangles, and a
+-- light window in the middle with a coloured diamond.
+local function backColour(x, y, margin, colours)
     if margin < 4 or margin == 5 then return PAPER end
-    if margin == 4 or margin == 6 then return BACK_RED end
+    if margin == 4 or margin == 6 then return colours.back end
     local dx, dy = math.abs(x - (M.CARD_W - 1) / 2), math.abs(y - (M.CARD_H - 1) / 2)
     if dx <= 9 and dy <= 18 then
         if dx > 8 or dy > 17 then return PAPER end
-        if dx > 7 or dy > 16 then return BACK_RED end
+        if dx > 7 or dy > 16 then return colours.back end
         local diamond = dx / 5 + dy / 8.5
-        if diamond <= 1 and diamond > 0.35 then return BACK_RED end
+        if diamond <= 1 and diamond > 0.35 then return colours.back end
         return { 0.86, 0.84, 0.88 }
     end
-    if (x + y) % 11 == 0 or (x - y) % 11 == 0 then return { 0.96, 0.80, 0.84 } end
-    return BACK_RED
+    if (x + y) % 11 == 0 or (x - y) % 11 == 0 then return colours.backLines end
+    return colours.back
 end
 
 -- Pip centres. The panel's middle is 25, 42.5.
@@ -147,7 +148,8 @@ local function drawPanel()
     love.graphics.rectangle("fill", PANEL_X + 1, PANEL_Y + 1, PANEL_W - 2, PANEL_H - 2)
 end
 
-local function renderCard(card, ctx)
+-- colours: the machine's card colours. Only the joker needs them.
+local function renderCard(card, ctx, colours)
     local canvas = love.graphics.newCanvas(M.CARD_W, M.CARD_H)
     canvas:setFilter("nearest", "nearest")
     love.graphics.push("all")
@@ -160,11 +162,11 @@ local function renderCard(card, ctx)
 
     if card.joker then
         love.graphics.setColor(1, 1, 1)
-        love.graphics.draw(ctx.joker, PANEL_X + 2, PANEL_Y + 1)
+        love.graphics.draw(ctx.jokers[colours.joker], PANEL_X + 2, PANEL_Y + 1)
         love.graphics.setFont(ctx.font)
         drawCorners(function()
             for i, letter in ipairs({ "J", "O", "K", "E", "R", "I" }) do
-                love.graphics.setColor(i % 2 == 1 and RED or data.FACE_COLOURS.g)
+                love.graphics.setColor(colours.jokerLetters[(i - 1) % 2 + 1])
                 love.graphics.print(letter, 5, 4 + (i - 1) * 9)
             end
         end)
@@ -215,10 +217,12 @@ local function renderTitle(text)
     return toImage(pixels)
 end
 
--- Returns { cards = {key -> image}, back, suits, coinMk, title }. Everything
--- except the cards and the back is white, to be tinted when drawn.
+-- Returns the images of each machine: { kulta = set, jokeri = set }, where a set
+-- is { cards = {key -> image}, back, suits, coinMk, title }. The machines share
+-- every card except the joker. Everything except the cards and the back is
+-- white, to be tinted when drawn.
 function M.build(font, wideFont)
-    local ctx = { font = font, wideFont = wideFont, pips = {}, suits = {}, faces = {} }
+    local ctx = { font = font, wideFont = wideFont, pips = {}, suits = {}, faces = {}, jokers = {} }
     for _, suit in ipairs(poker.SUITS) do
         ctx.pips[suit] = maskImage(data.pips[suit])
         ctx.suits[suit] = maskImage(data.suits[suit])
@@ -227,20 +231,26 @@ function M.build(font, wideFont)
         ctx.faces[rank] = {}
         for suit, rows in pairs(suits) do ctx.faces[rank][suit] = colourImage(rows) end
     end
-    ctx.joker = colourImage(data.joker)
     ctx.face = toImage(cardShape(function() return PAPER end))
 
-    local sprites = {
-        cards = {},
-        back = toImage(cardShape(backColour)),
-        suits = ctx.suits,
-        coinMk = maskImage(data.coinMk),
-        title = renderTitle("KULTAPOKERI"),
-    }
-    for _, card in ipairs(poker.newDeck(1)) do
-        sprites.cards[M.key(card)] = renderCard(card, ctx)
+    local shared, coinMk = {}, maskImage(data.coinMk)
+    for _, card in ipairs(poker.newDeck(0)) do shared[M.key(card)] = renderCard(card, ctx) end
+
+    local sets = {}
+    for _, id in ipairs({ "kulta", "jokeri" }) do
+        local colours, joker = Themes[id].cards, { joker = true }
+        ctx.jokers[colours.joker] = colourImage(data[colours.joker])
+        local cards = { [M.key(joker)] = renderCard(joker, ctx, colours) }
+        for key, image in pairs(shared) do cards[key] = image end
+        sets[id] = {
+            cards = cards,
+            back = toImage(cardShape(function(x, y, margin) return backColour(x, y, margin, colours) end)),
+            suits = ctx.suits,
+            coinMk = coinMk,
+            title = renderTitle(Machines[id].title),
+        }
     end
-    return sprites
+    return sets
 end
 
 return M

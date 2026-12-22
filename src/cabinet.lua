@@ -1,32 +1,12 @@
--- Draws the machine around the CRT picture: red sides, grey front plate, name,
--- banner, printed pay table and rules, and the lit buttons.
+-- Draws the machine around the CRT picture: sides, front plate, name, banner,
+-- printed pay table and rules, and the lit buttons. Colours and rules come from
+-- src/themes.lua.
 
-local Layout = require("src.layout")
+local Machines = require("src.machines")
+local Themes = require("src.themes")
 
 local Cabinet = {}
 Cabinet.__index = Cabinet
-
-local C = {
-    red = { 0.72, 0.09, 0.07 },
-    redLight = { 0.86, 0.16, 0.12 },
-    redDark = { 0.46, 0.04, 0.04 },
-    plate = { 0.47, 0.45, 0.42 },
-    plateLight = { 0.60, 0.58, 0.55 },
-    line = { 0.36, 0.09, 0.09 },
-    ink = { 0.08, 0.07, 0.07 },
-    navy = { 0.09, 0.11, 0.17 },
-    gold = { 0.98, 0.72, 0.18 },
-    dullGold = { 0.52, 0.42, 0.26 },
-    panel = { 0.17, 0.17, 0.18 },
-    panelLight = { 0.32, 0.32, 0.34 },
-    panelDark = { 0.07, 0.07, 0.08 },
-    black = { 0.03, 0.03, 0.03 },
-    orange = { 0.96, 0.58, 0.14 },
-    orangeLight = { 1.00, 0.72, 0.28 },
-    bannerEdge = { 0.14, 0.28, 0.62 },
-    bannerGreen = { 0.05, 0.36, 0.16 },
-    hint = { 0.62, 0.62, 0.66 },
-}
 
 local CAP = {
     red = { 1.00, 0.27, 0.16 },
@@ -37,19 +17,11 @@ local CAP = {
 }
 local UNLIT = 0.45
 
--- needsKeys marks lines that only help players with a keyboard.
-local RULES = {
-    { "PELIOHJE" }, { "" },
-    { "PUDOTA RAHAA" }, { "K 5 MK, J 1 MK", needsKeys = true }, { "" },
-    { "VALITSE PANOS." }, { "JOKERI TULEE" }, { "PELIIN 3 MK:STA" }, { "" },
-    { "VALITSE HYVÄT" }, { "KORTIT JA PAINA" }, { "JAKO." }, { "" },
-    { "TUPLAUKSESSA" }, { "ÄSSÄ ON 1 JA" }, { "SEISKA HÄVIÄÄ." }, { "" },
-    { "M ÄÄNET", needsKeys = true }, { "F KOKO RUUTU", needsKeys = true }, { "S JUOVAT", needsKeys = true },
-    { "A ASETUKSET", needsKeys = true },
-}
-
 function Cabinet.new(machine, sprites, font)
-    return setmetatable({ machine = machine, sprites = sprites, font = font }, Cabinet)
+    local theme = Themes[machine.id]
+    return setmetatable({
+        machine = machine, theme = theme, colours = theme.cabinet, sprites = sprites, font = font,
+    }, Cabinet)
 end
 
 local function fill(colour, x, y, w, h, alpha)
@@ -77,6 +49,7 @@ end
 -- buttons: list of { id, lines, colour, lit, pressed, hint, x, y, w, h }.
 -- showKeys: the player uses a keyboard, so key names help.
 function Cabinet:draw(L, buttons, showKeys)
+    local C = self.colours
     if not L.bare then
         self:drawBody(L)
         self:drawHeader(L.header)
@@ -100,9 +73,10 @@ function Cabinet:draw(L, buttons, showKeys)
 end
 
 function Cabinet:drawBody(L)
-    fill(C.red, 0, 0, L.w, L.h)
-    fill(C.redLight, 0, 0, 1, L.h)
-    fill(C.redDark, L.w - 2, 0, 2, L.h)
+    local C = self.colours
+    fill(C.body, 0, 0, L.w, L.h)
+    fill(C.bodyLight, 0, 0, 1, L.h)
+    fill(C.bodyDark, L.w - 2, 0, 2, L.h)
     -- Front plate, down to the button panel.
     fill(C.plate, 3, 0, L.w - 6, L.panelY)
     fill(C.plateLight, 3, 0, L.w - 6, 1)
@@ -129,16 +103,18 @@ function Cabinet:drawTitle(cx, y, colour)
 end
 
 function Cabinet:drawHeader(rect)
-    fill(C.navy, rect.x, rect.y, rect.w, rect.h)
+    local C = self.colours
+    fill(C.header, rect.x, rect.y, rect.w, rect.h)
     outline(C.ink, rect.x, rect.y, rect.w, rect.h)
-    self:drawTitle(rect.x + rect.w / 2, rect.y + math.floor((rect.h - 14) / 2), C.gold)
+    self:drawTitle(rect.x + rect.w / 2, rect.y + math.floor((rect.h - 14) / 2), C.title)
 end
 
 function Cabinet:drawBanner(rect)
+    local C = self.colours
     fill(C.bannerEdge, rect.x, rect.y, rect.w, rect.h)
-    fill(C.orange, rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 4)
+    fill(C.banner, rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 4)
     -- The lamp behind the banner makes its middle brighter.
-    fill(C.orangeLight, rect.x + 24, rect.y + 5, rect.w - 48, rect.h - 10, 0.6)
+    fill(C.bannerLight, rect.x + 24, rect.y + 5, rect.w - 48, rect.h - 10, 0.6)
 
     -- A fan of cards at each end, cut by the banner's edge.
     love.graphics.setScissor(rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 4)
@@ -154,61 +130,71 @@ function Cabinet:drawBanner(rect)
 
     local cx, y = rect.x + rect.w / 2, rect.y + math.floor((rect.h - 26) / 2)
     self:centredText("PÄÄVOITTO", cx, y, C.ink)
-    self:centredText("100", cx, y + 9, C.bannerGreen, 3, 2)
-    self:text("MK", cx - 41, y + 16, C.bannerGreen)
-    self:text("MK", cx + 31, y + 16, C.bannerGreen)
+    if not self.theme.unitOnBothSides then
+        self:centredText(Machines.roundSum(self.machine, self.machine.mainPrize), cx, y + 9, C.prize, 3, 2)
+        return
+    end
+    self:centredText(tostring(self.machine.mainPrize), cx, y + 9, C.prize, 3, 2)
+    self:text(self.machine.unit, cx - 41, y + 16, C.prize)
+    self:text(self.machine.unit, cx + 31, y + 16, C.prize)
 end
 
 function Cabinet:printedBox(rect)
+    local C = self.colours
     outline(C.line, rect.x, rect.y, rect.w, rect.h)
 end
 
 function Cabinet:drawPayPanel(rect)
+    local C = self.colours
     self:printedBox(rect)
-    self:centredText("VOITOT MK", rect.x + rect.w / 2, rect.y + 5, C.ink)
+    local multiples = self.machine.multiples
+    self:centredText(multiples and "VOITOT X PANOS" or "VOITOT MK", rect.x + rect.w / 2, rect.y + 5, C.print)
     for i, entry in ipairs(self.machine.paytable) do
         local y = rect.y + 8 + i * 11
         local lowest = entry.pays[1] or entry.pays[2] or entry.pays[3]
-        local range = lowest .. "-" .. entry.pays[#entry.pays]
-        self:text(entry.name, rect.x + 3, y, C.ink)
-        self:text(range, rect.x + rect.w - 3 - self.font:getWidth(range), y, C.ink)
+        local pays = multiples and multiples[entry.id] or (lowest .. "-" .. entry.pays[#entry.pays])
+        self:text(entry.name, rect.x + 3, y, C.print)
+        self:text(pays, rect.x + rect.w - 3 - self.font:getWidth(pays), y, C.print)
     end
 end
 
 function Cabinet:drawEmblem(rect)
+    local C = self.colours
     self:printedBox(rect)
     local cx = rect.x + rect.w / 2
-    self:centredText("PELKKÄÄ HUVIA:", cx, rect.y + 10, C.ink)
-    self:centredText("EI OIKEAA", cx, rect.y + 24, C.ink)
-    self:centredText("RAHAA", cx, rect.y + 35, C.ink)
-    love.graphics.setColor(C.ink)
+    self:centredText("PELKKÄÄ HUVIA:", cx, rect.y + 10, C.print)
+    self:centredText("EI OIKEAA", cx, rect.y + 24, C.print)
+    self:centredText("RAHAA", cx, rect.y + 35, C.print)
+    love.graphics.setColor(C.print)
     love.graphics.draw(self.sprites.suits.s, math.floor(cx - 18), rect.y + 58, 0, 4, 4)
 end
 
 function Cabinet:drawRules(rect, showKeys)
+    local C = self.colours
     self:printedBox(rect)
-    local y = rect.y + 6
-    for _, line in ipairs(RULES) do
+    local y = rect.y + Themes.RULES_TOP
+    for _, line in ipairs(self.theme.rules) do
         if showKeys or not line.needsKeys then
-            self:text(line[1], rect.x + 4, y, C.ink)
-            y = y + (line[1] == "" and 6 or 11)
+            self:text(line[1], rect.x + 4, y, C.print)
+            y = y + Themes.ruleHeight(line)
         end
     end
 end
 
 -- The part of the cabinet below the buttons on a tall phone screen.
 function Cabinet:drawLower(rect)
-    fill(C.red, rect.x, rect.y, rect.w, rect.h)
-    fill(C.redLight, rect.x, rect.y, 1, rect.h)
-    fill(C.redDark, rect.x, rect.y, rect.w, 2)
-    fill(C.redDark, rect.x + rect.w - 2, rect.y, 2, rect.h)
+    local C = self.colours
+    fill(C.body, rect.x, rect.y, rect.w, rect.h)
+    fill(C.bodyLight, rect.x, rect.y, 1, rect.h)
+    fill(C.bodyDark, rect.x, rect.y, rect.w, 2)
+    fill(C.bodyDark, rect.x + rect.w - 2, rect.y, 2, rect.h)
     local plateH = 44
     if rect.h < plateH + 16 then return end
 
     local y = rect.y + 14
     fill(C.black, rect.x + 14, y, rect.w - 28, plateH)
-    outline(C.dullGold, rect.x + 14, y, rect.w - 28, plateH)
-    self:drawTitle(rect.x + rect.w / 2, y + 15, C.dullGold)
+    outline(C.dullTitle, rect.x + 14, y, rect.w - 28, plateH)
+    self:drawTitle(rect.x + rect.w / 2, y + 15, C.dullTitle)
 
     y = y + plateH + 10
     if y + plateH + 10 > rect.y + rect.h then return end
@@ -220,6 +206,7 @@ function Cabinet:drawLower(rect)
 end
 
 function Cabinet:drawButton(button)
+    local C = self.colours
     local x, y, w, h = button.x, button.y, button.w, button.h
     local offset = button.pressed and 1 or 0
     local cap = CAP[button.colour]

@@ -6,16 +6,16 @@ local Machines = require("src.machines")
 local Font = require("src.font")
 local Settings = require("src.settings")
 local Sprites = require("src.sprites")
+local Themes = require("src.themes")
 
 local Screen = {}
 Screen.__index = Screen
 
+-- The colours that both machines share. The rest are in src/themes.lua.
 local C = {
     black = { 0.02, 0.02, 0.03 },
-    grey = { 0.68, 0.72, 0.74 },
     blue = { 0.13, 0.22, 0.74 },
     blueEdge = { 0.58, 0.80, 0.98 },
-    panel = { 0.04, 0.08, 0.28 },
     white = { 1.00, 1.00, 1.00 },
     yellow = { 0.96, 0.90, 0.36 },
     coin = { 0.93, 0.88, 0.28 },
@@ -30,7 +30,10 @@ local C = {
 local CONGRATULATION_COLOURS = { { 0.80, 0.40, 1.00 }, { 0.35, 0.95, 0.35 } }
 
 function Screen.new(machine, sprites, font, wideFont)
-    return setmetatable({ machine = machine, sprites = sprites, font = font, wideFont = wideFont }, Screen)
+    return setmetatable({
+        machine = machine, theme = Themes[machine.id].screen,
+        sprites = sprites, font = font, wideFont = wideFont,
+    }, Screen)
 end
 
 function Screen:text(text, x, y, colour, font, scale)
@@ -59,7 +62,7 @@ function Screen:draw(view, x, y)
     love.graphics.push()
     love.graphics.translate(x, y)
     love.graphics.setScissor(x, y, Picture.W, Picture.H)
-    love.graphics.setColor(C.black)
+    love.graphics.setColor(self.theme.background)
     love.graphics.rectangle("fill", 0, 0, Picture.W, Picture.H)
 
     if view.payTableVisible then self:drawPayTable(view) end
@@ -78,7 +81,7 @@ function Screen:draw(view, x, y)
 end
 
 function Screen:drawTopStrip(view)
-    love.graphics.setColor(C.grey)
+    love.graphics.setColor(self.theme.strip)
     love.graphics.rectangle("fill", 0, 0, Picture.W, Picture.TOP_H)
 
     local unit = self.machine.unit
@@ -160,7 +163,7 @@ end
 
 function Screen:drawBottomStrip(view)
     local y, strip = Picture.STRIP_Y, view.strip
-    love.graphics.setColor(strip.amount and C.violet or C.grey)
+    love.graphics.setColor(strip.amount and C.violet or self.theme.strip)
     love.graphics.rectangle("fill", 0, y, Picture.W, Picture.STRIP_H)
 
     if strip.amount then
@@ -192,7 +195,7 @@ function Screen:drawCongratulation(view)
 end
 
 function Screen:drawSettings(settings)
-    box(4, 26, Picture.W - 8, 176, C.panel, C.blueEdge)   -- wide enough to cover the deck
+    box(4, 26, Picture.W - 8, 176, self.theme.panel, C.blueEdge)   -- wide enough to cover the deck
     self:centredText("ASETUKSET", Picture.W / 2, 32, C.white)
     for index, row in ipairs(Settings.ROWS) do
         local rect = Picture.settingsRow(index)

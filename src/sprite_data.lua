@@ -273,12 +273,23 @@ M.joker = mirrored({
     "...kkkkkkkk",
 }, { r = "g", g = "r" })
 
+-- Jokeripokeri's joker: the same jester in blue and yellow with white bells.
+-- The face keeps its colours.
+local FACE_FROM, FACE_TO = 10, 20
+M.jokeriJoker = {}
+for i, row in ipairs(M.joker) do
+    local swap = (i >= FACE_FROM and i <= FACE_TO) and { g = "r" } or { r = "b", g = "y", y = "w" }
+    M.jokeriJoker[i] = row:gsub(".", swap)
+end
+
 -- "MK" small enough to fit inside the PANOS coin.
 M.coinMk = { "#...#.#..#", "##.##.#.#.", "#.#.#.##..", "#...#.#.#.", "#...#.#..#" }
 
 -- Slab-serif letters for the name on the cabinet.
 M.TITLE_H = 14
 M.title = {
+    J = { "...########", "...########", ".....####..", ".....####..", ".....####..", ".....####..", ".....####..",
+          ".....####..", ".....####..", "###..####..", "###..####..", "####.####..", ".########..", "..#####...." },
     K = { "######..####", "######..####", ".####..###..", ".####.###...", ".#######....", ".######.....", ".######.....",
           ".#######....", ".####.###...", ".####..###..", ".####..####.", ".####...###.", "######.#####", "######.#####" },
     U = { "#####.#####", "#####.#####", ".###...###.", ".###...###.", ".###...###.", ".###...###.", ".###...###.",

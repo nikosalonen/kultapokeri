@@ -59,7 +59,7 @@ function App.useMachine(id)
     local usingTouch = App.ui and App.ui.usingTouch or false
     if App.ui then saveMoney() end
     if not App.uis[id] then
-        App.uis[id] = UI.new(App.bank:game(id), App.sprites, App.sound, App.fonts.normal, App.fonts.wide,
+        App.uis[id] = UI.new(App.bank:game(id), App.sprites[id], App.sound, App.fonts.normal, App.fonts.wide,
             App.fitLayout(), App.settings)
     end
     App.ui = App.uis[id]
