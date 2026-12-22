@@ -139,7 +139,7 @@ end
 
 test("the shuffle takes a card off the top and puts it back under the deck", function()
     local dealer = Dealer.new()
-    dealer:run(function() dealer:shuffle(1) end)
+    dealer:run(function() dealer:shuffle() end)
     local wentOut, cameBack, lastX = false, false, Picture.DECK_X
     watch(dealer, function(flyer)
         if flyer.x > lastX then

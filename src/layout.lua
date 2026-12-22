@@ -4,7 +4,8 @@
 -- "landscape" is a wide machine for computers and phones held sideways, with
 -- the pay table and the rules printed on both sides of the screen. "portrait"
 -- is for phones held upright: the same screen, bigger buttons, and the lower
--- red part of the cabinet fills the space that is left.
+-- red part of the cabinet fills the space that is left. Both also come without
+-- the cabinet ("bare"): just the screen and the buttons, drawn larger.
 
 local Picture = require("src.picture")
 
@@ -14,14 +15,15 @@ Layout.LANDSCAPE_W, Layout.LANDSCAPE_H = 560, 360
 Layout.PORTRAIT_W = 328
 Layout.PORTRAIT_MIN_H = 420
 Layout.PORTRAIT_MAX_H = 720
+Layout.BARE_LANDSCAPE_W, Layout.BARE_LANDSCAPE_H = 458, 302
 
 -- Lower row of the button panel, left to right.
 Layout.LOWER_ROW = { "tuplaus", "pieni", "suuri", "panos", "voitonmaksu", "jako" }
 
 local GLASS_MARGIN = 4   -- black glass around the picture, top and bottom
 
--- Two rows of buttons: VALITSE 1-5 on top, the other six below. The sixth
--- column of the top row stays empty, as on the original.
+-- Two rows of buttons: VALITSE 1-5 on top, the other six below. The original
+-- has no button in the sixth column of the top row; ours hides the cabinet.
 local function placeButtons(L, x, pitch, w, upperY, upperH, lowerY, lowerH)
     for column = 1, 6 do
         local left = x + (column - 1) * pitch
@@ -30,6 +32,7 @@ local function placeButtons(L, x, pitch, w, upperY, upperH, lowerY, lowerH)
         end
         L.buttons[Layout.LOWER_ROW[column]] = { x = left, y = lowerY, w = w, h = lowerH }
     end
+    L.buttons.cabinet = { x = x + 5 * pitch, y = upperY, w = w, h = upperH }
 end
 
 local function landscape()
@@ -82,14 +85,49 @@ local function portrait(height)
     return L
 end
 
--- Picks the layout for a window of viewW x viewH (any units).
-function Layout.fit(viewW, viewH)
+-- Without the cabinet the coin buttons get a seventh column.
+local function bareLandscape()
+    local L = {
+        kind = "landscape", bare = true, w = Layout.BARE_LANDSCAPE_W, h = Layout.BARE_LANDSCAPE_H,
+        buttons = {},
+    }
+    L.glass = { x = (L.w - Layout.PORTRAIT_W) / 2, y = 0, w = Layout.PORTRAIT_W, h = Picture.H + 2 * GLASS_MARGIN }
+    L.picture = { x = L.glass.x + GLASS_MARGIN, y = GLASS_MARGIN }
+    placeButtons(L, 4, 65, 60, 241, 26, 272, 26)
+    L.buttons.coin1 = { x = 394, y = 241, w = 60, h = 26 }
+    L.buttons.coin5 = { x = 394, y = 272, w = 60, h = 26 }
+    return L
+end
+
+-- Without the cabinet the coin buttons get a row of their own at the bottom.
+local function barePortrait(height)
+    local extra = height - Layout.PORTRAIT_MIN_H
+    local rowH = 56 + math.floor(math.min(extra * 0.25, 34))
+    local coinH = 40 + math.floor(math.min(extra * 0.10, 14))
+    local gap = 7 + math.floor(math.min(extra * 0.05, 9))
+    local L = { kind = "portrait", bare = true, w = Layout.PORTRAIT_W, buttons = {} }
+    L.glass = { x = 0, y = 0, w = L.w, h = Picture.H + 2 * GLASS_MARGIN }
+    L.picture = { x = GLASS_MARGIN, y = GLASS_MARGIN }
+
+    local upperY = L.glass.h + gap
+    local lowerY = upperY + rowH + gap
+    local coinY = lowerY + rowH + gap
+    placeButtons(L, 4, 54, 50, upperY, rowH, lowerY, rowH)
+    L.buttons.coin1 = { x = 4, y = coinY, w = 158, h = coinH }
+    L.buttons.coin5 = { x = 166, y = coinY, w = 158, h = coinH }
+    L.h = coinY + coinH + 4
+    return L
+end
+
+-- Picks the layout for a window of viewW x viewH (any units). bare leaves out
+-- the cabinet.
+function Layout.fit(viewW, viewH, bare)
     if viewW >= viewH * 0.85 then
-        return landscape()
+        return bare and bareLandscape() or landscape()
     end
     local height = math.floor(Layout.PORTRAIT_W * viewH / viewW)
     height = math.max(Layout.PORTRAIT_MIN_H, math.min(Layout.PORTRAIT_MAX_H, height))
-    return portrait(height)
+    return bare and barePortrait(height) or portrait(height)
 end
 
 return Layout

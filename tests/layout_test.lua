@@ -45,10 +45,11 @@ end)
 
 local sizes = { { 1120, 720 }, { 1440, 900 }, { 800, 700 }, { 844, 390 }, { 390, 844 }, { 390, 664 },
     { 360, 640 }, { 430, 932 }, { 768, 1024 }, { 320, 400 } }
-for _, size in ipairs(sizes) do
-    local name = size[1] .. "x" .. size[2]
+for i = 1, #sizes * 2 do
+    local size, bare = sizes[(i - 1) % #sizes + 1], i > #sizes
+    local name = size[1] .. "x" .. size[2] .. (bare and " without the cabinet" or "")
     test(name .. ": every part fits on the canvas", function()
-        local L = Layout.fit(size[1], size[2])
+        local L = Layout.fit(size[1], size[2], bare)
         inside({ x = L.picture.x, y = L.picture.y, w = Picture.W, h = Picture.H }, L.glass, "picture")
         for _, part in ipairs({ "glass", "header", "banner", "payPanel", "emblem", "rulesPanel", "lower" }) do
             if L[part] then inside(L[part], L, part) end
@@ -57,11 +58,16 @@ for _, size in ipairs(sizes) do
         if L.lower then truthy(L.lower.h >= 0, "lower cabinet height") end
     end)
 
-    test(name .. ": all 13 buttons are there, clear of the screen and each other", function()
-        local L = Layout.fit(size[1], size[2])
-        local list = { { id = "screen", rect = L.glass }, { id = "banner", rect = L.banner }, { id = "header", rect = L.header } }
+    test(name .. ": all 14 buttons are there, clear of the screen and each other", function()
+        local L = Layout.fit(size[1], size[2], bare)
+        local list = { { id = "screen", rect = L.glass } }
+        if not bare then
+            table.insert(list, { id = "banner", rect = L.banner })
+            table.insert(list, { id = "header", rect = L.header })
+        end
+        local others = #list
         for id, button in pairs(L.buttons) do table.insert(list, { id = id, rect = button }) end
-        eq(#list, 3 + 13, "count")
+        eq(#list, others + 14, "count")
         for a = 1, #list do
             for b = a + 1, #list do
                 truthy(not overlaps(list[a].rect, list[b].rect),
@@ -73,10 +79,24 @@ end
 
 test("buttons on a phone held upright are big enough for a thumb", function()
     for _, size in ipairs({ { 390, 844 }, { 390, 664 }, { 360, 640 } }) do
-        local L = Layout.fit(size[1], size[2])
-        local scale = math.min(size[1] / L.w, size[2] / L.h)
-        for id, button in pairs(L.buttons) do
-            truthy(button.w * scale >= 44 and button.h * scale >= 38, "button " .. tostring(id))
+        for _, bare in ipairs({ false, true }) do
+            local L = Layout.fit(size[1], size[2], bare)
+            local scale = math.min(size[1] / L.w, size[2] / L.h)
+            for id, button in pairs(L.buttons) do
+                truthy(button.w * scale >= 44 and button.h * scale >= 38, "button " .. tostring(id))
+            end
         end
     end
+end)
+
+test("hiding the cabinet makes the screen bigger, or at least not smaller", function()
+    for _, size in ipairs(sizes) do
+        local function scale(bare)
+            local L = Layout.fit(size[1], size[2], bare)
+            return math.min(size[1] / L.w, size[2] / L.h)
+        end
+        truthy(scale(true) >= scale(false), size[1] .. "x" .. size[2])
+    end
+    local L, bare = Layout.fit(1120, 720), Layout.fit(1120, 720, true)
+    truthy(720 / bare.h > 1.15 * 720 / L.h, "clearly bigger on a computer")
 end)

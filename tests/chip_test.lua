@@ -1,0 +1,75 @@
+local T = require("tests.lib")
+local Chip = require("src.chip")
+local Effects = require("src.effects")
+local test, eq, truthy = T.test, T.eq, T.truthy
+
+local RATE = 22050
+
+local function loudness(samples, from, to)
+    local sum, first, last = 0, math.floor(from * RATE) + 1, math.min(#samples, math.floor(to * RATE))
+    for i = first, last do sum = sum + samples[i] ^ 2 end
+    return math.sqrt(sum / (last - first + 1))
+end
+
+-- Strength of one frequency (Goertzel's method).
+local function strength(samples, freq)
+    local c, a, b = 2 * math.cos(2 * math.pi * freq / RATE), 0, 0
+    for i = 1, #samples do a, b = samples[i] + c * a - b, a end
+    return math.sqrt(a * a + b * b - c * a * b) / #samples
+end
+
+test("the speaker lifts 1300 Hz and drops the bass and the highs", function()
+    local function through(freq)
+        local samples = {}
+        for i = 1, RATE / 5 do samples[i] = math.sin(2 * math.pi * freq * i / RATE) end
+        return strength(Chip.speaker(samples, RATE), freq)
+    end
+    local middle = through(1300)
+    truthy(middle > 5 * through(200), "bass")
+    truthy(middle > 5 * through(3900), "the hole near 4000 Hz")
+    truthy(middle > 10 * through(9000), "highs")
+end)
+
+test("a pulse note has the right pitch and dies away", function()
+    local samples = Chip.silence(RATE, 0.3)
+    Chip.addPulse(samples, RATE, 0, 0.3, 440, { level = 0.5, decay = 14 })
+    truthy(strength(samples, 440) > 5 * strength(samples, 554), "pitch")
+    truthy(loudness(samples, 0, 0.05) > 5 * loudness(samples, 0.2, 0.25), "decay")
+    eq(#samples, math.floor(0.3 * RATE), "no extra samples")
+end)
+
+test("noise follows its shape", function()
+    local samples = Chip.silence(RATE, 0.4)
+    Chip.addNoise(samples, RATE, 0.1, { { 0, 0 }, { 0.1, 1 }, { 0.2, 0 } })
+    eq(loudness(samples, 0, 0.1), 0, "silent before the start")
+    truthy(loudness(samples, 0.18, 0.22) > 2 * loudness(samples, 0.1, 0.14), "swells")
+    eq(loudness(samples, 0.31, 0.4), 0, "silent after the end")
+end)
+
+for name, recipe in pairs(Effects.LIST) do
+    test("effect " .. name .. " is as loud as its recipe says and ends quietly", function()
+        local samples = Effects.render(name, RATE)
+        local loudest = 0
+        for i = 1, #samples do loudest = math.max(loudest, math.abs(samples[i])) end
+        truthy(math.abs(loudest - recipe.level) < 0.001, "loudest " .. loudest)
+        truthy(math.abs(samples[#samples]) < 0.03, "no click at the end")
+        eq(samples[#samples + 1], nil)
+        for i = 1, #samples do assert(samples[i], "no gaps") end
+    end)
+end
+
+test("a won double-up is four pairs of a light and a heavy burst", function()
+    local samples = Effects.render("doublewin", RATE)
+    for pair = 0, 3 do
+        local light = loudness(samples, pair * 0.8, pair * 0.8 + 0.08)
+        local heavy = loudness(samples, pair * 0.8 + 0.24, pair * 0.8 + 0.32)
+        truthy(heavy > 1.3 * light and light > 0.01, "pair " .. pair)
+        truthy(loudness(samples, pair * 0.8 + 0.5, pair * 0.8 + 0.75) < 0.1 * light, "pause after pair " .. pair)
+    end
+end)
+
+test("the top win swells to the end", function()
+    local samples = Effects.render("bigwin", RATE)
+    truthy(loudness(samples, 2.4, 2.9) > 1.4 * loudness(samples, 0.8, 1.3))
+    truthy(loudness(samples, 0.8, 1.3) > 1.4 * loudness(samples, 0, 0.4))
+end)

@@ -19,10 +19,12 @@ Dealer.__index = Dealer
 local STEP = 1 / 120           -- movements are advanced in small, even steps
 local HURRY_SPEED = 5
 local SHUFFLE_X, SHUFFLE_Y = 40, 7   -- how far a shuffled card slides out
+local GLIMPSE = 0.3                    -- how much of an exciting last card shows first
 local MIDDLE = 3               -- the double-up card goes to the middle slot
 local FALL = Picture.CARD_H + 6   -- far enough to hide a card behind the strip
 
--- onEvent(name) is called for sounds: shuffle, drop, flip, discard, suspense.
+-- onEvent(name) is called for sounds: shuffle, drop, fan, flip, discard,
+-- suspense and riffle.
 function Dealer.new(onEvent)
     return setmetatable({
         onEvent = onEvent or function() end,
@@ -114,18 +116,19 @@ function Dealer:advance(dt)
     end
 end
 
--- Each round slides the top card off the deck and tucks it in underneath.
-function Dealer:shuffle(rounds)
-    for _ = 1, rounds do
+-- Each round slides the top card off the deck and tucks it in underneath. The
+-- original makes four swishes, about a quarter of a second apart.
+function Dealer:shuffle()
+    for _ = 1, 4 do
         self.onEvent("shuffle")
         local home = { x = self.deck.x, y = self.deck.y }
         local top = { x = home.x, y = home.y }
         table.insert(self.flyers, top)
-        self:tween(top, { x = home.x + SHUFFLE_X, y = home.y + SHUFFLE_Y }, 0.08)
-        wait(0.09)
+        self:tween(top, { x = home.x + SHUFFLE_X, y = home.y + SHUFFLE_Y }, 0.12)
+        wait(0.13)
         top.under = true
-        self:tween(top, home, 0.07)
-        wait(0.08)
+        self:tween(top, home, 0.12)
+        wait(0.13)
         self:removeFlyer(top)
     end
 end
@@ -146,9 +149,9 @@ function Dealer:dropFromDeck(slot, card, seconds)
     end
 end
 
-function Dealer:turnUp(slot)
+function Dealer:turnUp(slot, silent)
     self.slots[slot].back = false
-    self.onEvent("flip")
+    if not silent then self.onEvent("flip") end
 end
 
 -- Slides the back down behind the bottom strip, showing the face from the top.
@@ -176,7 +179,7 @@ function Dealer:deal(cards, onDone, options)
     self.slots = {}
     self:run(function()
         if withShuffle then
-            self:shuffle(7)
+            self:shuffle()
             wait(0.1)
         end
         local landing = nil
@@ -188,12 +191,13 @@ function Dealer:deal(cards, onDone, options)
         end
         wait(0.2)
         landing()
-        self:sendDeckTo(Picture.DECK_X, 0.25)
+        self:sendDeckTo(Picture.DECK_X, 0.40)
+        self.onEvent("fan")   -- one long swish for all five cards
         for slot = 1, 5 do
-            wait(0.05)
-            self:turnUp(slot)
+            wait(0.08)
+            self:turnUp(slot, true)
         end
-        wait(0.3)
+        wait(0.15)
     end, onDone)
 end
 
@@ -233,9 +237,14 @@ function Dealer:replace(hand, slots, onDone, options)
             if not last then
                 self:turnUp(slot)
             elseif suspense then
+                -- Two knocks, a pause, a glimpse of the card, a pause, the rest.
                 self.onEvent("suspense")
-                wait(1.1)
-                self:peel(slot, 1.1)
+                wait(0.85)
+                self.onEvent("suspense")
+                self:tween(self.slots[slot], { drop = FALL * GLIMPSE }, 0.2)
+                wait(0.85)
+                self.onEvent("suspense")
+                self:peel(slot, 0.3)
             else
                 wait(0.15)
                 self:peel(slot, 0.15)
@@ -261,14 +270,24 @@ function Dealer:startDouble(onDone)
                 self.slots[slot] = nil
             end
         end
-        wait(0.36)
+        local again = #self.flyers == 1   -- the win has been doubled before
+        if not again then
+            self.onEvent("discard")
+            wait(0.36)
+        end
         local pack = self.flyers[#self.flyers]
         self.flyers = { pack }
         self:tween(pack, { x = Picture.DECK_X, y = Picture.DECK_Y }, 0.3)
+        self.onEvent("discard")
         wait(0.32)
         self.flyers = {}
+        if again then
+            -- The original drums up tension here with a second of noise.
+            self.onEvent("riffle")
+            wait(1.1)
+        end
 
-        self:shuffle(5)
+        self:shuffle()
         wait(0.1)
         local flyer = { x = Picture.DECK_X, y = Picture.DECK_Y }
         self.flyers = { flyer }
@@ -284,7 +303,7 @@ function Dealer:revealDouble(card, onDone)
     self:run(function()
         self.slots[MIDDLE].card = card
         self:peel(MIDDLE, 0.12)
-        wait(0.35)
+        wait(0.15)
     end, onDone)
 end
 

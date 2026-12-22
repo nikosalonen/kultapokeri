@@ -183,7 +183,7 @@ local function renderCard(card, ctx)
             love.graphics.draw(ctx.suits[card.suit], 3, 21)
         end)
 
-        local face = ctx.faces[text]
+        local face = ctx.faces[text] and ctx.faces[text][card.suit]
         if face then
             love.graphics.setColor(1, 1, 1)
             love.graphics.draw(face, PANEL_X + 2, PANEL_Y + 1)
@@ -223,7 +223,10 @@ function M.build(font, wideFont)
         ctx.pips[suit] = maskImage(data.pips[suit])
         ctx.suits[suit] = maskImage(data.suits[suit])
     end
-    for name, rows in pairs(data.faces) do ctx.faces[name] = colourImage(rows) end
+    for rank, suits in pairs(data.faces) do
+        ctx.faces[rank] = {}
+        for suit, rows in pairs(suits) do ctx.faces[rank][suit] = colourImage(rows) end
+    end
     ctx.joker = colourImage(data.joker)
     ctx.face = toImage(cardShape(function() return PAPER end))
 

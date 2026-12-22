@@ -1,9 +1,11 @@
 -- Looping chip music written as text patterns, rendered to samples.
 -- Pure Lua so it can be tested (and written to a WAV file) without LÖVE.
 --
--- A pattern has one token per step (a 16th note):
+-- A pattern has one token per step:
 --   "A4", "C#5"  play a note        "."  rest
 --   "-"          hold the note      "|"  bar line, ignored
+
+local Chip = require("src.chip")
 
 local Music = {}
 
@@ -37,91 +39,94 @@ function Music.parse(pattern)
     return notes, step
 end
 
--- Fills the rests of a tune with the bass note sounding at that moment. This is
--- how a chip that can play only one note at a time fakes an accompaniment.
-function Music.oneVoice(lead, bass)
-    local function tokens(pattern)
-        local list = {}
-        for token in pattern:gmatch("%S+") do
-            if token ~= "|" then table.insert(list, token) end
-        end
-        return list
-    end
-    local bassTokens, merged, bassNote = tokens(bass), tokens(lead), "."
-    for step, token in ipairs(merged) do
-        local bassToken = bassTokens[step]
-        if bassToken and bassToken:match("^%u") then bassNote = bassToken end
-        if token == "." then merged[step] = bassNote end
-    end
-    return table.concat(merged, " ")
-end
+local DRUM = { { 0, 1 }, { 0.03, 0.7 }, { 0.09, 0.3 }, { 0.16, 0 } }
 
--- Mixes all voices into a list of samples between -1 and 1.
-function Music.render(song, rate)
-    local stepSamples = math.floor(song.stepSeconds * rate)
-    local attack = math.floor(0.002 * rate)
-    local release = math.floor(0.006 * rate)
+-- Returns a song as a list of samples. The last bits of notes that ring past
+-- the end are cut, so the list loops at exactly the right length.
+-- It calls yield now and then, if given, so that a long tune can be prepared a
+-- little at a time.
+function Music.render(song, rate, stepSeconds, yield)
+    local _, steps = Music.parse(song.voices[1].pattern)
+    local seconds = steps * stepSeconds
+    local samples = Chip.silence(rate, seconds)
+    local count = #samples
 
-    local parsed, totalSteps = {}, 0
-    for i, voice in ipairs(song.voices) do
-        local notes, steps = Music.parse(voice.pattern)
-        parsed[i] = notes
-        totalSteps = math.max(totalSteps, steps)
-    end
-    local samples = {}
-    for i = 1, totalSteps * stepSamples do samples[i] = 0 end
-
-    for i, voice in ipairs(song.voices) do
-        local duty = voice.duty or 0.5
-        local dcOffset = 2 * duty - 1   -- a narrow pulse wave is not centred on zero
-        local decayPerSample = math.exp(-(voice.decay or 0) / rate)
-        for _, note in ipairs(parsed[i]) do
-            local first = note.start * stepSamples
-            local length = math.floor((note.steps - (1 - song.gate)) * stepSamples)
-            local phase, step = 0, note.freq / rate
-            local envelope = voice.level
-            for s = 0, length - 1 do
-                local value = (phase < duty and 1 or -1) - dcOffset
-                phase = (phase + step) % 1
-                -- Short fades at both ends stop clicks.
-                local edge = math.min(1, s / attack, (length - 1 - s) / release)
-                local index = first + s + 1
-                samples[index] = samples[index] + value * envelope * edge
-                envelope = envelope * decayPerSample
-            end
+    for _, voice in ipairs(song.voices) do
+        for _, note in ipairs((Music.parse(voice.pattern))) do
+            Chip.addPulse(samples, rate, note.start * stepSeconds, note.steps * stepSeconds, note.freq, voice)
+            if yield then yield() end
         end
     end
-    return samples
+    local step = 0
+    for token in song.drums:gmatch("[x.]") do
+        if token == "x" then
+            Chip.addNoise(samples, rate, step * stepSeconds, DRUM, { level = song.drumLevel })
+            if yield then yield() end
+        end
+        step = step + 1
+    end
+    for i = #samples, count + 1, -1 do samples[i] = nil end
+
+    Chip.speaker(samples, rate, yield)
+    return Chip.normalise(samples, song.level)
 end
 
 local function bars(list) return table.concat(list, " | ") end
 
--- Our own tune for the double-up wait, not the original machine's: a fast
--- A-minor loop over Am-F-G-E, eight bars at about 167 beats per minute.
-local LEAD = bars({
-    "A4 . A4 C5 . A4 E5 . D5 . C5 . B4 . C5 .",
-    "A4 . A4 C5 . A4 F5 . E5 . D5 . C5 . D5 .",
-    "B4 . B4 D5 . B4 G5 . F5 . E5 . D5 . E5 .",
-    "G#4 . B4 . E5 . G#5 . B5 - - . A5 . G#5 .",
-    "A5 . E5 . C5 . E5 . A5 . E5 . C5 . B4 .",
-    "A4 . C5 . F5 . A5 . G5 . F5 . E5 . D5 .",
-    "D5 . G5 . B5 . G5 . F5 . D5 . B4 . D5 .",
-    "E5 . G#5 . B5 . E6 . D6 . B5 . G#5 . E5 .",
-})
+-- Both tunes are our own, not the original machine's. They copy its style:
+-- plucked square waves, a buzzing bass and noise drums.
 
-local BASS_HALF = bars({
-    "A2 . A3 . A2 . A3 . A2 . A3 . A2 . A3 .",
-    "F2 . F3 . F2 . F3 . F2 . F3 . F2 . F3 .",
-    "G2 . G3 . G2 . G3 . G2 . G3 . G2 . G3 .",
-    "E2 . E3 . E2 . E3 . E2 . E3 . G#2 . B2 .",
-})
-
+-- The double-up tune: a fast A-minor loop over Am-F-G-E, eight bars.
 Music.TUPLAUS = {
-    stepSeconds = 0.09,
-    gate = 0.8,   -- each note sounds for 80% of its last step
+    level = 0.34,
     voices = {
-        { pattern = Music.oneVoice(LEAD, BASS_HALF .. " | " .. BASS_HALF), duty = 0.5, level = 0.5, decay = 5 },
+        {
+            duty = 0.5, level = 0.5, decay = 14,
+            pattern = bars({
+                "A4 C5 A4 E5 D5 C5 B4 C5", "A4 C5 A4 F5 E5 D5 C5 D5",
+                "B4 D5 B4 G5 F5 E5 D5 E5", "G#4 B4 E5 G#5 B5 - A5 G#5",
+                "A5 E5 C5 E5 A5 E5 C5 B4", "A4 C5 F5 A5 G5 F5 E5 D5",
+                "D5 G5 B5 G5 F5 D5 B4 D5", "E5 G#5 B5 E6 D6 B5 G#5 E5",
+            }),
+        },
+        {
+            duty = 1 / 16, level = 0.35,
+            pattern = bars({
+                "A1 - . E2 A1 - E2 .", "F1 - . C2 F1 - C2 .", "G1 - . D2 G1 - D2 .", "E1 - . B1 E1 - G#1 B1",
+                "A1 - . E2 A1 - E2 .", "F1 - . C2 F1 - C2 .", "G1 - . D2 G1 - D2 .", "E1 - . B1 E1 - G#1 B1",
+            }),
+        },
     },
+    drums = bars({
+        ". . x . . . x .", ". . x . . . x .", ". . x . . . x .", ". . x . x . x x",
+        ". . x . . . x .", ". . x . . . x .", ". . x . . . x .", ". . x . x . x x",
+    }),
+    drumLevel = 0.28,
 }
+
+-- The quiet oom-pah that plays while a win waits for TUPLAUS or VOITONMAKSU.
+Music.WAITING = {
+    level = 0.17,
+    voices = {
+        {
+            duty = 0.5, level = 0.4, decay = 13,
+            pattern = ". A4 . C5 . A4 . E5 | . A4 . C5 . B4 . G#4",
+        },
+        {
+            duty = 0.5, level = 0.25, decay = 13,
+            pattern = ". E4 . A4 . E4 . C5 | . F4 . A4 . G4 . E4",
+        },
+        {
+            duty = 1 / 16, level = 0.4,
+            pattern = "A1 . E1 . A1 . E1 . | F1 . C2 . G1 . E1 .",
+        },
+    },
+    drums = ". x . x . x . x | . x . x . x . x",
+    drumLevel = 0.12,
+}
+
+-- Seconds per note. Both tunes speed up when a win has been doubled.
+Music.TUPLAUS_SPEEDS = { 0.195, 0.17, 0.14 }
+Music.WAITING_SPEEDS = { 0.30, 0.285, 0.255 }
 
 return Music

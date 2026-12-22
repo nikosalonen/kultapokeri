@@ -13,7 +13,7 @@ UI.__index = UI
 
 local PRESS_TIME = 0.12
 local LAMP_BLINK = 0.6           -- seconds each of PIENI and SUURI is lit
-local CONGRATULATION_TIME = 3
+local CONGRATULATION_TIME = 3.1  -- as long as the "bigwin" sound
 local PAYOUT_COIN = 5
 local PAYOUT_INTERVAL = 0.09
 local PAYOUT_LOCK = 0.6          -- a second press on VOITONMAKSU must not pay out at once
@@ -49,6 +49,7 @@ function UI.new(game, sprites, sound, font, wideFont, layout)
     self.time = 0
     self.lastInput = 0
     self.payoutLockedUntil = 0
+    self.doubles = 0   -- how many times the current win has been doubled
     -- A win that is already in VOITOT but not shown yet, because the cards
     -- that decide it are still moving.
     self.hiddenWin = 0
@@ -75,6 +76,7 @@ function UI:deal()
         self.sound:play("error")
         return
     end
+    self.doubles = 0
     self.highlight = nil
     self.payTableVisible = false
     self.dealer:deal(self.game.hand, function()
@@ -115,6 +117,7 @@ end
 
 function UI:startDouble()
     if not self.game:startDouble() then return end
+    self.doubles = self.doubles + 1
     self.highlight = nil
     self.payTableVisible = false
     self.dealer:startDouble()
@@ -182,10 +185,16 @@ end
 ---------------------------------------------------------------------------
 -- Input
 
--- ids: 1-5 (VALITSE), tuplaus, pieni, suuri, panos, voitonmaksu, jako, coin1, coin5
+-- ids: 1-5 (VALITSE), tuplaus, pieni, suuri, panos, voitonmaksu, jako, coin1,
+-- coin5, cabinet (hides or shows the cabinet; not part of the game)
 function UI:press(id)
     self.pressed[id] = PRESS_TIME
     self.lastInput = self.time
+    self.sound:play("click")
+    if id == "cabinet" then
+        if self.onToggleCabinet then self.onToggleCabinet() end
+        return
+    end
     if self.attract then self:stopAttract() end
 
     if id == "coin1" or id == "coin5" then
@@ -235,7 +244,7 @@ function UI:press(id)
 end
 
 local KEYS = {
-    j = "coin1", k = "coin5",
+    j = "coin1", k = "coin5", h = "cabinet",
     p = "panos", t = "tuplaus", v = "voitonmaksu",
     left = "pieni", right = "suuri",
 }
@@ -297,9 +306,21 @@ function UI:update(dt)
         self:finishCongratulation()
     end
     self:updateAttract()
+    self:updateMusic()
+end
 
-    -- The tuplaus tune plays while the machine waits for PIENI or SUURI.
-    self.sound:setMusic(self.game.state == "double" and not self.dealer:busy())
+-- One tune plays while a win waits, another while the machine waits for PIENI
+-- or SUURI. Both get faster with every double.
+function UI:updateMusic()
+    local tune, level = nil, 1
+    if not self.dealer:busy() then
+        if self.game.state == "won" then
+            tune, level = "waiting", self.doubles + 1
+        elseif self.game.state == "double" then
+            tune, level = "tuplaus", self.doubles
+        end
+    end
+    self.sound:setMusic(tune, level)
 end
 
 function UI:updateCounting(dt)
@@ -406,12 +427,14 @@ local LABELS = {
     jako = { lines = { "JAKO" }, colour = "green", hint = "SPACE" },
     coin1 = { lines = { "PUDOTA", "1 MK" }, colour = "green" },
     coin5 = { lines = { "PUDOTA", "5 MK" }, colour = "green" },
+    cabinet = { lines = { "PIILOTA", "KAAPPI" }, bareLines = { "NÄYTÄ", "KAAPPI" }, colour = "grey" },
 }
 for slot = 1, 5 do
     LABELS[slot] = { lines = { "VALITSE", tostring(slot) }, colour = "red" }
 end
 
 function UI:lit(id)
+    if id == "cabinet" then return false end   -- it has no lamp
     if id == "coin1" or id == "coin5" then
         return self.game:money() > 0 or self.time % 1 < 0.6
     end
@@ -439,10 +462,11 @@ function UI:buttonList()
     local list = {}
     for id, rect in pairs(self.L.buttons) do
         local label = LABELS[id]
+        local lines = self.L.bare and label.bareLines or label.lines
         table.insert(list, {
             id = id, x = rect.x, y = rect.y, w = rect.w, h = rect.h,
             -- A low button has room for one line only.
-            lines = #label.lines * 10 <= rect.h and label.lines or { table.concat(label.lines, " ") },
+            lines = #lines * 10 <= rect.h and lines or { table.concat(lines, " ") },
             colour = label.colour, hint = label.hint,
             lit = self:lit(id), pressed = self.pressed[id] ~= nil,
         })

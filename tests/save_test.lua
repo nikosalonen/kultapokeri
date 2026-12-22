@@ -9,6 +9,14 @@ local function decodes(name, text, oldText, pelit, voitot)
     end)
 end
 
+test("save: the cabinet setting is remembered, and shown by default", function()
+    for _, shown in ipairs({ true, false }) do
+        eq(Save.decodeSettings(Save.encodeSettings({ cabinet = shown })).cabinet, shown)
+    end
+    eq(Save.decodeSettings(nil).cabinet, true, "no file")
+    eq(Save.decodeSettings("rubbish").cabinet, true, "damaged file")
+end)
+
 decodes("reads back what was written", Save.encode(12, 345), nil, 12, 345)
 decodes("no money at all is a valid save", "0 0", nil, 0, 0)
 decodes("no files", nil, nil, nil, nil)

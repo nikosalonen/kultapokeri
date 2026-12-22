@@ -34,6 +34,7 @@ local CAP = {
     blue = { 0.20, 0.62, 0.95 },
     yellow = { 1.00, 0.82, 0.20 },
     green = { 0.32, 0.90, 0.32 },
+    grey = { 0.52, 0.52, 0.56 },
 }
 local UNLIT = 0.45
 
@@ -45,6 +46,7 @@ local RULES = {
     { "VALITSE HYVÄT" }, { "KORTIT JA PAINA" }, { "JAKO." }, { "" },
     { "TUPLAUKSESSA" }, { "ÄSSÄ ON 1 JA" }, { "SEISKA HÄVIÄÄ." }, { "" },
     { "M ÄÄNET", needsKeys = true }, { "F KOKO RUUTU", needsKeys = true }, { "S JUOVAT", needsKeys = true },
+    { "H KAAPPI", needsKeys = true },
 }
 
 function Cabinet.new(sprites, font)
@@ -76,9 +78,11 @@ end
 -- buttons: list of { id, lines, colour, lit, pressed, hint, x, y, w, h }.
 -- showKeys: the player uses a keyboard, so key names help.
 function Cabinet:draw(L, buttons, showKeys)
-    self:drawBody(L)
-    self:drawHeader(L.header)
-    self:drawBanner(L.banner)
+    if not L.bare then
+        self:drawBody(L)
+        self:drawHeader(L.header)
+        self:drawBanner(L.banner)
+    end
     if L.payPanel then self:drawPayPanel(L.payPanel) end
     if L.emblem then self:drawEmblem(L.emblem) end
     if L.rulesPanel then self:drawRules(L.rulesPanel, showKeys) end
@@ -187,7 +191,7 @@ function Cabinet:drawRules(rect, showKeys)
     for _, line in ipairs(RULES) do
         if showKeys or not line.needsKeys then
             self:text(line[1], rect.x + 4, y, C.ink)
-            y = y + (line[1] == "" and 7 or 12)
+            y = y + (line[1] == "" and 6 or 11)
         end
     end
 end
@@ -219,7 +223,8 @@ function Cabinet:drawButton(button)
     local x, y, w, h = button.x, button.y, button.w, button.h
     local offset = button.pressed and 1 or 0
     local cap = CAP[button.colour]
-    local shade = button.lit and 1 or UNLIT
+    local hasLamp = button.colour ~= "grey"
+    local shade = (button.lit or not hasLamp) and 1 or UNLIT
 
     if button.lit then   -- the lamp shines on the panel around the button
         fill(cap, x - 3, y - 3, w + 6, h + 6, 0.13)
@@ -237,7 +242,7 @@ function Cabinet:drawButton(button)
     -- Tall buttons get taller letters.
     local stretch = h >= 40 and 2 or 1
     local lineH = 8 * stretch + 2
-    local colour = button.lit and C.ink or { 0.02, 0.02, 0.02, 0.85 }
+    local colour = (button.lit or not hasLamp) and C.ink or { 0.02, 0.02, 0.02, 0.85 }
     -- Capitals leave the top row of their glyphs empty, so lift the text a little.
     local textY = y + offset + math.floor((h - #button.lines * lineH) / 2) - stretch
     for i, line in ipairs(button.lines) do

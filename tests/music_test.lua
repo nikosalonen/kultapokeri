@@ -27,34 +27,41 @@ test("a hold must follow a note", function()
     truthy(not pcall(Music.parse, "A4 . -"), "a hold after a rest is an error")
 end)
 
-test("one voice: rests are filled with the bass note, holds are kept", function()
-    eq(Music.oneVoice("A4 . | C5 - . .", "A2 . A3 . | F2 ."), "A4 A2 C5 - F2 F2")
+for name, song in pairs({ TUPLAUS = Music.TUPLAUS, WAITING = Music.WAITING }) do
+    test(name .. ": every voice and the drums have the same whole number of bars", function()
+        local _, length = Music.parse(song.voices[1].pattern)
+        for i, voice in ipairs(song.voices) do
+            local _, steps = Music.parse(voice.pattern)
+            eq(steps, length, "voice " .. i)
+        end
+        local _, drumSteps = song.drums:gsub("[x.]", "")
+        eq(drumSteps, length, "drums")
+        eq(length % 8, 0, "whole bars of 8 steps")
+    end)
+
+    test(name .. ": loops cleanly and stays in range", function()
+        local rate, stepSeconds = 22050, 0.14
+        local _, steps = Music.parse(song.voices[1].pattern)
+        local samples = Music.render(song, rate, stepSeconds)
+        eq(#samples, math.floor(steps * stepSeconds * rate), "exact length")
+        local loudest = 0
+        for i = 1, #samples do loudest = math.max(loudest, math.abs(samples[i])) end
+        truthy(math.abs(loudest - song.level) < 0.001, "loudest " .. loudest)
+        truthy(math.abs(samples[1]) < 0.05 and math.abs(samples[#samples]) < 0.05, "no click at the seam")
+    end)
+end
+
+test("a tune prepared in small parts is the same as one made at once", function()
+    local pauses = 0
+    local parts = Music.render(Music.WAITING, 22050, 0.1, function() pauses = pauses + 1 end)
+    local whole = Music.render(Music.WAITING, 22050, 0.1)
+    truthy(pauses > 10, "pauses")
+    eq(#parts, #whole)
+    for i = 1, #whole, 97 do eq(parts[i], whole[i]) end
 end)
 
-test("the tuplaus tune has one voice, like the original sound chip", function()
-    eq(#Music.TUPLAUS.voices, 1)
-end)
-
-test("every voice of the tuplaus tune has the same whole number of bars", function()
-    local length
-    for _, voice in ipairs(Music.TUPLAUS.voices) do
-        local _, steps = Music.parse(voice.pattern)
-        length = length or steps
-        eq(steps, length, "voices line up")
+test("both tunes speed up after a double", function()
+    for _, speeds in ipairs({ Music.TUPLAUS_SPEEDS, Music.WAITING_SPEEDS }) do
+        for i = 2, #speeds do truthy(speeds[i] < speeds[i - 1]) end
     end
-    eq(length % 16, 0, "whole bars of 16 steps")
-end)
-
-test("the rendered tune loops cleanly and stays in range", function()
-    local rate = 8000
-    local samples = Music.render(Music.TUPLAUS, rate)
-    local stepSamples = math.floor(Music.TUPLAUS.stepSeconds * rate)
-    local _, steps = Music.parse(Music.TUPLAUS.voices[1].pattern)
-    eq(#samples, steps * stepSamples, "length is a whole number of steps")
-    local loudest = 0
-    for i = 1, #samples do loudest = math.max(loudest, math.abs(samples[i])) end
-    truthy(loudest > 0.2, "it makes a sound")
-    truthy(loudest <= 1, "no clipping")
-    near(samples[1], 0, "starts silent, so the loop has no click")
-    truthy(math.abs(samples[#samples]) < 0.05, "ends near silence")
 end)

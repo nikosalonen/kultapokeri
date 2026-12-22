@@ -39,9 +39,22 @@ function App.load()
     local pelit, voitot = Save.decode(readFile(Save.FILE), readFile(Save.OLD_FILE))
     App.game = Game.new({ randomInt = love.math.random, pelit = pelit, voitot = voitot })
     App.lastSaved = App.moneyText()
+    App.settings = Save.decodeSettings(readFile(Save.SETTINGS_FILE))
     App.ui = UI.new(App.game, Sprites.build(normalFont, wideFont), App.sound, normalFont, wideFont,
-        Layout.fit(love.graphics.getDimensions()))
+        App.fitLayout())
+    App.ui.onToggleCabinet = App.toggleCabinet
     App.vignette = makeVignette()
+    App.layout()
+end
+
+function App.fitLayout()
+    local width, height = love.graphics.getDimensions()
+    return Layout.fit(width, height, not App.settings.cabinet)
+end
+
+function App.toggleCabinet()
+    App.settings.cabinet = not App.settings.cabinet
+    love.filesystem.write(Save.SETTINGS_FILE, Save.encodeSettings(App.settings))
     App.layout()
 end
 
@@ -49,7 +62,7 @@ end
 -- Integer scaling keeps pixels even; use it unless it wastes a lot of space.
 function App.layout()
     local width, height = love.graphics.getDimensions()
-    local L = Layout.fit(width, height)
+    local L = App.fitLayout()
     if not App.canvas or App.canvas:getWidth() ~= L.w or App.canvas:getHeight() ~= L.h then
         App.canvas = love.graphics.newCanvas(L.w, L.h)
     end
@@ -85,6 +98,7 @@ end
 
 function App.update(dt)
     App.ui:update(dt)
+    App.sound:update()
     saveIfChanged()
 end
 

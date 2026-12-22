@@ -12,7 +12,7 @@ local function newMachine(options, ...)
     game.bet = options.bet or game.bet
     local sound = { played = {}, music = false }
     function sound:play(name) self.played[name] = (self.played[name] or 0) + 1 end
-    function sound:setMusic(on) self.music = on end
+    function sound:setMusic(name, level) self.music, self.level = name, level end
     return UI.new(game, { suits = {} }, sound, nil, nil, Layout.fit(1120, 720)), game, sound
 end
 
@@ -90,11 +90,11 @@ test("ui: doubling to the top congratulates, then moves the win to VOITOT", func
     dealAndKeep(ui)
     eq(ui:strip().right, "TUPLAATKO")
     ui:press("tuplaus"); run(ui, 4)
-    eq(ui:strip().amount, 100, "what is at stake"); eq(sound.music, true)
+    eq(ui:strip().amount, 100, "what is at stake"); eq(sound.music, "tuplaus")
     ui:press("pieni")
     eq(ui:view().voitot, 0, "hidden while the card turns")
     run(ui, 1)
-    eq(sound.music, false)
+    eq(sound.music, nil)
     truthy(ui:view().congratulation, "congratulation"); eq(ui:view().voitot, 0)
     run(ui, 6)
     eq(ui:view().congratulation, nil); eq(ui:view().voitot, 100)
@@ -108,6 +108,23 @@ test("ui: a lost double-up beeps and shows the pay table again", function()
     ui:press("suuri"); run(ui, 1)
     eq(sound.played.lose, 1); eq(ui:view().payTableVisible, true)
     eq(game.state, "ready"); eq(ui:lit("jako"), true)
+end)
+
+test("ui: the music plays while the machine waits, faster after each double", function()
+    local ui, _, sound = newMachine({ bet = 1 }, TWO_PAIR, "2c", "3c")
+    dealAndKeep(ui)
+    eq(sound.music, "waiting"); eq(sound.level, 1)
+    for round = 1, 2 do
+        ui:press("tuplaus"); run(ui, 0.5)
+        eq(sound.music, nil, "quiet while the cards move")
+        run(ui, 5)
+        eq(sound.music, "tuplaus"); eq(sound.level, round)
+        ui:press("pieni"); run(ui, 1)
+        eq(sound.music, "waiting"); eq(sound.level, round + 1)
+    end
+    eq(sound.played.doublewin, 2); eq(sound.played.riffle, 1, "only from the second double on")
+    ui:press("voitonmaksu"); run(ui, 0.1)
+    eq(sound.music, nil, "collected")
 end)
 
 test("ui: PIENI and SUURI light up in turns", function()
@@ -158,10 +175,23 @@ test("ui: keys reach every button", function()
     local ui = newMachine({}, NOTHING)
     local pressed = {}
     function ui:press(id) pressed[id] = true end
-    for _, key in ipairs({ "1", "2", "3", "4", "5", "t", "left", "right", "p", "v", "space", "j", "k" }) do
+    for _, key in ipairs({ "1", "2", "3", "4", "5", "t", "left", "right", "p", "v", "space", "j", "k", "h" }) do
         ui:keypressed(key)
     end
     for id in pairs(Layout.fit(1120, 720).buttons) do truthy(pressed[id], "key for " .. tostring(id)) end
+end)
+
+test("ui: the cabinet button only hides the cabinet", function()
+    local ui, game = newMachine({}, NOTHING)
+    local toggled = 0
+    ui.onToggleCabinet = function() toggled = toggled + 1 end
+    ui:press("jako"); run(ui, 1)
+    local slots = ui.dealer.hurried
+    ui:press("cabinet")
+    eq(toggled, 1); eq(ui.dealer.hurried, slots, "does not speed up the cards")
+    run(ui, 5)
+    ui:press("cabinet")
+    eq(toggled, 2); eq(game.state, "hold", "the hand goes on")
 end)
 
 test("ui: tapping a card holds it, tapping a button presses it", function()

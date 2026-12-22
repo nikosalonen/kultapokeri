@@ -56,12 +56,16 @@ The sources for these rules are in
 | Tab          | PANOS, or TUPLAUS when a win is waiting |
 | K / J        | Insert 5 mk / 1 mk |
 | M            | Sound on/off |
+| H            | Hide or show the cabinet |
 | S            | Scanlines on/off |
 | F            | Fullscreen |
 | Esc          | Quit |
 
 You can also click or tap the buttons, the green coin lamps and the cards. Press any button while the cards are
 moving to speed them up. A phone held upright gets a taller machine with bigger buttons.
+
+**PIILOTA KAAPPI** hides the cabinet and leaves just the screen and the buttons, drawn larger. **NÄYTÄ KAAPPI**
+brings it back. The game remembers your choice.
 
 ## Code
 
@@ -72,15 +76,17 @@ Pure Lua, covered by the tests:
 - `src/dealer.lua` – card movements
 - `src/ui.lua` – buttons, keys, lamps, and what the screen shows when
 - `src/layout.lua`, `src/picture.lua` – positions on the cabinet and in the CRT picture
-- `src/music.lua` – the double-up tune
-- `src/save.lua` – saved money
+- `src/chip.lua` – a model of the sound chip and the cabinet's speaker
+- `src/effects.lua` – the sound effects, as recipes for the chip
+- `src/music.lua` – the two tunes: while a win waits, and during double-up
+- `src/save.lua` – saved money and settings
 
 Drawing and sound:
 
 - `src/screen.lua` – the CRT picture
 - `src/cabinet.lua` – the machine around it
 - `src/sprites.lua`, `src/sprite_data.lua`, `src/font.lua` – pixel art and fonts
-- `src/sound.lua` – synthesised sounds, one at a time like the original sound chip
+- `src/sound.lua` – plays the effects and tunes
 - `src/app.lua` – window scaling, CRT look, saving
 
 ## Web version

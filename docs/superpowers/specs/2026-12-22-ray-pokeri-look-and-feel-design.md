@@ -22,7 +22,7 @@ Pokeri from 1986. The game should feel like that machine.
 - **Movement:** shuffle, deck travels right and drops the cards, cards turn over. On the draw, the thrown-away cards
   drop out and the last card is peeled slowly when it can decide the hand. For a double-up the hand goes back to the
   deck and one card is dealt.
-- **Sound:** one voice at a time, like the original sound chip.
+- **Sound:** measured from the original; see "Sound" below.
 
 ## Rules
 
@@ -57,3 +57,19 @@ Bets 1 and 3 are read from the sources, and bet 5 from the table on the glass. T
 ## Left to the builder
 
 Pixel art, exact colours, sound design, phone layout. Old saves are converted: pennies are rounded up to whole marks.
+
+## Sound
+
+Measured with spectrograms from two videos: the [1986 machine](https://www.youtube.com/watch?v=x6KpbXeYwVg) and
+RAY's [1990 casino model](https://www.youtube.com/watch?v=ewb0UNQMW-k), which shows won double-ups.
+
+- Cards, holds, wins and losses are all bursts of noise. Only the music has notes.
+- The speaker is loudest around 1300 Hz, has a hole near 4000 Hz and a small bump at 5000 Hz.
+- Shuffle: four swishes, 0.26 s apart. Hold: a sharp burst of 0.11 s.
+- An exciting last card: pairs of knocks, 0.85 s apart.
+- Win: three knocks, 0.28 s apart. Won double-up: four "da-DUM" pairs, 0.80 s apart.
+- Loss: a loud burst of about 0.45 s. Win at the limit: 3 s of swelling noise.
+- The music has plucked square waves, a buzzing bass near 60 Hz and noise drums. A quiet oom-pah plays while a
+  win waits, at 0.30 s per note. The double-up tune plays at 0.195, 0.17 and 0.14 s per note, faster each round.
+
+Our own choices: both melodies (the original's are not copied), the coin, payout, bet, error and count-up sounds.

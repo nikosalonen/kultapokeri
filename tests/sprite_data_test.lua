@@ -20,7 +20,15 @@ for _, suit in ipairs({ "h", "d", "c", "s" }) do
     checkGrid("suit " .. suit, data.suits[suit], mask, 9, 10)
 end
 for _, name in ipairs({ "J", "Q", "K" }) do
-    checkGrid("face " .. name, data.faces[name], data.FACE_COLOURS, data.FACE_W, data.FACE_H)
+    local seen = {}
+    for _, suit in ipairs({ "h", "d", "c", "s" }) do
+        local rows = data.faces[name][suit]
+        checkGrid("face " .. name .. suit, rows, data.FACE_COLOURS, data.FACE_W, data.FACE_H)
+        local drawing = table.concat(rows, "\n")
+        local isNew = not seen[drawing]
+        test("face " .. name .. suit .. " is unlike the suits before it", function() T.truthy(isNew) end)
+        seen[drawing] = true
+    end
 end
 checkGrid("joker", data.joker, data.FACE_COLOURS, data.JOKER_W, data.JOKER_H)
 checkGrid("coin MK", data.coinMk, mask, 10, 5)
