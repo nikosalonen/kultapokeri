@@ -23,7 +23,7 @@ Layout.LOWER_ROW = { "tuplaus", "pieni", "suuri", "panos", "voitonmaksu", "jako"
 local GLASS_MARGIN = 4   -- black glass around the picture, top and bottom
 
 -- Two rows of buttons: VALITSE 1-5 on top, the other six below. The original
--- has no button in the sixth column of the top row; ours hides the cabinet.
+-- has no button in the sixth column of the top row; ours opens the settings.
 local function placeButtons(L, x, pitch, w, upperY, upperH, lowerY, lowerH)
     for column = 1, 6 do
         local left = x + (column - 1) * pitch
@@ -32,7 +32,7 @@ local function placeButtons(L, x, pitch, w, upperY, upperH, lowerY, lowerH)
         end
         L.buttons[Layout.LOWER_ROW[column]] = { x = left, y = lowerY, w = w, h = lowerH }
     end
-    L.buttons.cabinet = { x = x + 5 * pitch, y = upperY, w = w, h = upperH }
+    L.buttons.settings = { x = x + 5 * pitch, y = upperY, w = w, h = upperH }
 end
 
 local function landscape()

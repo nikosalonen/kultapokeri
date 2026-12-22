@@ -17,4 +17,9 @@ function Picture.cardX(slot)
     return 20 + (slot - 1) * 57
 end
 
+-- The rows of the settings panel, tall enough to tap on a phone.
+function Picture.settingsRow(index)
+    return { x = 16, y = 44 + (index - 1) * 36, w = 288, h = 32 }
+end
+
 return Picture

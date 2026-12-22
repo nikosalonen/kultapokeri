@@ -40,10 +40,30 @@ function App.load()
     App.settings = Settings.new(readFile(Settings.FILE))
     App.settings.onChange = App.settingChanged
     App.sound:setMuted(not App.settings.sound)
-    App.ui = UI.new(App.bank:game("kulta"), Sprites.build(normalFont, wideFont), App.sound, normalFont, wideFont,
-        App.fitLayout())
-    App.ui.onToggleCabinet = function() App.settings:toggle("cabinet") end
+    App.fonts = { normal = normalFont, wide = wideFont }
+    App.sprites = Sprites.build(normalFont, wideFont)
     App.vignette = makeVignette()
+    App.uis, App.ui = {}, nil
+    App.useMachine(App.settings.machine)
+end
+
+-- Saves whenever the money changes. A browser tab can close without calling
+-- love.quit, so saving only on quit would lose the money on the web build.
+local function saveMoney()
+    App.bank:saveIfChanged(App.ui.game.machine.id)
+end
+
+-- Goes to one of the machines. Each has its own table, so a hand that is left
+-- behind waits there.
+function App.useMachine(id)
+    local usingTouch = App.ui and App.ui.usingTouch or false
+    if App.ui then saveMoney() end
+    if not App.uis[id] then
+        App.uis[id] = UI.new(App.bank:game(id), App.sprites, App.sound, App.fonts.normal, App.fonts.wide,
+            App.fitLayout(), App.settings)
+    end
+    App.ui = App.uis[id]
+    App.ui.usingTouch = usingTouch
     App.layout()
 end
 
@@ -54,7 +74,9 @@ end
 
 function App.settingChanged(key)
     love.filesystem.write(Settings.FILE, App.settings:encode())
-    if key == "cabinet" then
+    if key == "machine" then
+        App.useMachine(App.settings.machine)
+    elseif key == "cabinet" then
         App.layout()
     elseif key == "sound" then
         App.sound:setMuted(not App.settings.sound)
@@ -82,12 +104,6 @@ function App.layout()
     App.scale = scale
     App.offsetX = math.floor((width - L.w * scale) / 2)
     App.offsetY = math.floor((height - L.h * scale) / 2)
-end
-
--- Saves whenever the money changes. A browser tab can close without calling
--- love.quit, so saving only on quit would lose the money on the web build.
-local function saveMoney()
-    App.bank:saveIfChanged("kulta")
 end
 
 function App.update(dt)
@@ -123,7 +139,9 @@ function App.draw()
 end
 
 function App.keypressed(key)
-    if key == "escape" then
+    if key == "escape" and App.settings.isOpen then
+        App.settings.isOpen = false
+    elseif key == "escape" then
         -- In a browser, quitting would just freeze the page.
         if love.system.getOS() ~= "Web" then love.event.quit() end
     elseif key == "f" or key == "f11" then
@@ -131,6 +149,8 @@ function App.keypressed(key)
         App.layout()
     elseif key == "m" then
         App.settings:toggle("sound")
+    elseif key == "h" then
+        App.settings:toggle("cabinet")
     elseif key == "s" then
         App.settings:toggle("scanlines")
     else

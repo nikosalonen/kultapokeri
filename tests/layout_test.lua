@@ -1,6 +1,7 @@
 local T = require("tests.lib")
 local Layout = require("src.layout")
 local Picture = require("src.picture")
+local Settings = require("src.settings")
 local test, eq, truthy = T.test, T.eq, T.truthy
 
 local function inside(rect, outer, label)
@@ -99,4 +100,15 @@ test("hiding the cabinet makes the screen bigger, or at least not smaller", func
     end
     local L, bare = Layout.fit(1120, 720), Layout.fit(1120, 720, true)
     truthy(720 / bare.h > 1.15 * 720 / L.h, "clearly bigger on a computer")
+end)
+
+test("the rows of the settings panel are inside the picture, apart, and big enough to tap", function()
+    local bottom = 0
+    for i = 1, #Settings.ROWS do
+        local row = Picture.settingsRow(i)
+        truthy(row.x >= 0 and row.x + row.w <= Picture.W, "row " .. i .. " sideways")
+        truthy(row.y >= bottom and row.y + row.h <= Picture.H, "row " .. i .. " up and down")
+        truthy(row.h >= 30, "row " .. i .. " height")
+        bottom = row.y + row.h
+    end
 end)

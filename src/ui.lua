@@ -8,6 +8,7 @@ local Picture = require("src.picture")
 local Screen = require("src.screen")
 local Cabinet = require("src.cabinet")
 local Machines = require("src.machines")
+local Settings = require("src.settings")
 
 local UI = {}
 UI.__index = UI
@@ -37,9 +38,10 @@ local EXAMPLE_HANDS = {
     cards("2d 6d 9d Jd Ad"), cards("5c 6h 7s 8d 9c"), cards("Jh Js 4d Jc 9s"), cards("10h 10c 6s 6d As"),
 }
 
-function UI.new(game, sprites, sound, font, wideFont, layout)
+-- settings: the player's settings (src/settings.lua). Both machines share them.
+function UI.new(game, sprites, sound, font, wideFont, layout, settings)
     local self = setmetatable({}, UI)
-    self.L = layout
+    self.L, self.settings = layout, settings
     self.game, self.sound = game, sound
     self.screen = Screen.new(game.machine, sprites, font, wideFont)
     self.cabinet = Cabinet.new(game.machine, sprites, font)
@@ -195,16 +197,16 @@ end
 -- Input
 
 -- ids: 1-5 (VALITSE), tuplaus, pieni, suuri, panos, voitonmaksu, jako, coinSmall,
--- coinBig, cabinet (hides or shows the cabinet; not part of the game)
+-- coinBig, settings
 function UI:press(id)
     self.pressed[id] = PRESS_TIME
     self.lastInput = self.time
     self.sound:play("click")
-    if id == "cabinet" then
-        if self.onToggleCabinet then self.onToggleCabinet() end
+    if self.attract then self:stopAttract() end
+    if id == "settings" or self.settings.isOpen then
+        self:pressInSettings(id)
         return
     end
-    if self.attract then self:stopAttract() end
 
     if id == "coinSmall" or id == "coinBig" then
         self:insertCoin(self.game.machine.coins[id == "coinSmall" and "small" or "big"])
@@ -253,8 +255,19 @@ function UI:press(id)
     end
 end
 
+-- VALITSE 1-4 change the settings. Any other button closes the panel and does
+-- nothing else. The game goes on behind it.
+function UI:pressInSettings(id)
+    local row = Settings.ROWS[id]
+    if row then
+        self.settings:toggle(row.key)
+    else
+        self.settings.isOpen = not self.settings.isOpen
+    end
+end
+
 local KEYS = {
-    j = "coinSmall", k = "coinBig", h = "cabinet",
+    j = "coinSmall", k = "coinBig", a = "settings",
     p = "panos", t = "tuplaus", v = "voitonmaksu",
     left = "pieni", right = "suuri",
 }
@@ -286,8 +299,16 @@ function UI:clicked(x, y)
             return
         end
     end
-    -- The original has no touch screen, but tapping a card is handy.
-    if self.game.state == "hold" then
+    -- The original has no touch screen, but tapping the picture is handy.
+    if self.settings.isOpen then
+        for index in ipairs(Settings.ROWS) do
+            local row = Picture.settingsRow(index)
+            if hit(row, x - self.L.picture.x, y - self.L.picture.y) then
+                self:press(index)
+                return
+            end
+        end
+    elseif self.game.state == "hold" then
         for slot = 1, 5 do
             local card = {
                 x = self.L.picture.x + Picture.cardX(slot), y = self.L.picture.y + Picture.CARD_Y,
@@ -353,7 +374,8 @@ end
 function UI:updateAttract()
     if self.attract then
         if not self.dealer:busy() and self.time > self.attract.nextAt then self:dealExample() end
-    elseif self.game.state == "ready" and not self.counting and not self.congratulation
+    elseif self.game.state == "ready" and not self.settings.isOpen
+        and not self.counting and not self.congratulation
         and not self.dealer:busy() and self.time - self.lastInput > ATTRACT_DELAY then
         self.attract = { index = 0, nextAt = 0 }
         self:dealExample()
@@ -429,6 +451,7 @@ function UI:view()
         held = (game.state == "hold" or self.showHeld) and game.held or nil,
         strip = self:strip(),
         congratulation = congratulation,
+        settings = self.settings.isOpen and self.settings or nil,
     }
 end
 
@@ -441,14 +464,15 @@ local LABELS = {
     jako = { lines = { "JAKO" }, colour = "green", hint = "SPACE" },
     coinSmall = { colour = "green" },
     coinBig = { colour = "green" },
-    cabinet = { lines = { "PIILOTA", "KAAPPI" }, bareLines = { "NÄYTÄ", "KAAPPI" }, colour = "grey" },
+    settings = { colour = "grey" },
 }
 for slot = 1, 5 do
     LABELS[slot] = { lines = { "VALITSE", tostring(slot) }, colour = "red" }
 end
 
 function UI:lit(id)
-    if id == "cabinet" then return false end   -- it has no lamp
+    if self.settings.isOpen then return Settings.ROWS[id] ~= nil end
+    if id == "settings" then return false end   -- it has no lamp
     if id == "coinSmall" or id == "coinBig" then
         return self.game:money() > 0 or self.time % 1 < 0.6
     end
@@ -476,7 +500,10 @@ function UI:buttonLines(id)
     local machine = self.game.machine
     if id == "coinSmall" then return { "PUDOTA", Machines.roundSum(machine, machine.coins.small) } end
     if id == "coinBig" then return { "PUDOTA", Machines.roundSum(machine, machine.coins.big) } end
-    return self.L.bare and LABELS[id].bareLines or LABELS[id].lines
+    if id == "settings" then
+        return self.L.buttons.settings.w >= 56 and { "ASETUKSET" } or { "ASE-", "TUKSET" }
+    end
+    return LABELS[id].lines
 end
 
 function UI:buttonList()

@@ -4,6 +4,7 @@
 local Picture = require("src.picture")
 local Machines = require("src.machines")
 local Font = require("src.font")
+local Settings = require("src.settings")
 local Sprites = require("src.sprites")
 
 local Screen = {}
@@ -14,6 +15,7 @@ local C = {
     grey = { 0.68, 0.72, 0.74 },
     blue = { 0.13, 0.22, 0.74 },
     blueEdge = { 0.58, 0.80, 0.98 },
+    panel = { 0.04, 0.08, 0.28 },
     white = { 1.00, 1.00, 1.00 },
     yellow = { 0.96, 0.90, 0.36 },
     coin = { 0.93, 0.88, 0.28 },
@@ -68,6 +70,7 @@ function Screen:draw(view, x, y)
     self:drawTopStrip(view)
     self:drawBottomStrip(view)
     if view.congratulation then self:drawCongratulation(view) end
+    if view.settings then self:drawSettings(view.settings) end
     self:drawCorners()
 
     love.graphics.setScissor()
@@ -186,6 +189,20 @@ end
 function Screen:drawCongratulation(view)
     local colour = CONGRATULATION_COLOURS[math.floor(view.time * 6) % #CONGRATULATION_COLOURS + 1]
     self:centredText(view.congratulation, (Picture.DECK_X + Picture.CARD_W + Picture.W) / 2, 60, colour, self.font, 3)
+end
+
+function Screen:drawSettings(settings)
+    box(4, 26, Picture.W - 8, 176, C.panel, C.blueEdge)   -- wide enough to cover the deck
+    self:centredText("ASETUKSET", Picture.W / 2, 32, C.white)
+    for index, row in ipairs(Settings.ROWS) do
+        local rect = Picture.settingsRow(index)
+        box(rect.x, rect.y, rect.w, rect.h, C.blue, C.blueEdge)
+        local textY = rect.y + 12
+        self:text(tostring(index), rect.x + 8, textY, C.cyan, self.font)
+        self:text(row.label, rect.x + 22, textY, C.white)
+        self:rightText(settings:valueText(row.key), rect.x + rect.w - 8, textY, C.yellow)
+    end
+    self:centredText("VALITSE 1-4 VAIHTAA, MUU NAPPI SULKEE", Picture.W / 2, 189, C.blueEdge, self.font)
 end
 
 -- The tube's rounded corners cut the picture.

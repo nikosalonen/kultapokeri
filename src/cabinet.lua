@@ -45,7 +45,7 @@ local RULES = {
     { "VALITSE HYVÄT" }, { "KORTIT JA PAINA" }, { "JAKO." }, { "" },
     { "TUPLAUKSESSA" }, { "ÄSSÄ ON 1 JA" }, { "SEISKA HÄVIÄÄ." }, { "" },
     { "M ÄÄNET", needsKeys = true }, { "F KOKO RUUTU", needsKeys = true }, { "S JUOVAT", needsKeys = true },
-    { "H KAAPPI", needsKeys = true },
+    { "A ASETUKSET", needsKeys = true },
 }
 
 function Cabinet.new(machine, sprites, font)

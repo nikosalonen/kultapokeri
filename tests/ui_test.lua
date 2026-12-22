@@ -3,6 +3,8 @@ local T = require("tests.lib")
 local Game = require("src.game")
 local Machines = require("src.machines")
 local Layout = require("src.layout")
+local Picture = require("src.picture")
+local Settings = require("src.settings")
 local UI = require("src.ui")
 local test, eq, truthy, hand = T.test, T.eq, T.truthy, T.hand
 
@@ -15,7 +17,8 @@ local function newMachine(options, ...)
     local sound = { played = {}, music = false }
     function sound:play(name) self.played[name] = (self.played[name] or 0) + 1 end
     function sound:setMusic(name, level) self.music, self.level = name, level end
-    return UI.new(game, { suits = {} }, sound, nil, nil, Layout.fit(1120, 720)), game, sound
+    return UI.new(game, { suits = {} }, sound, nil, nil, Layout.fit(1120, 720),
+        options.settings or Settings.new()), game, sound
 end
 
 local function newJokeri(options, ...)
@@ -193,23 +196,20 @@ test("ui: keys reach every button", function()
     local ui = newMachine({}, NOTHING)
     local pressed = {}
     function ui:press(id) pressed[id] = true end
-    for _, key in ipairs({ "1", "2", "3", "4", "5", "t", "left", "right", "p", "v", "space", "j", "k", "h" }) do
+    for _, key in ipairs({ "1", "2", "3", "4", "5", "t", "left", "right", "p", "v", "space", "j", "k", "a" }) do
         ui:keypressed(key)
     end
     for id in pairs(Layout.fit(1120, 720).buttons) do truthy(pressed[id], "key for " .. tostring(id)) end
 end)
 
-test("ui: the cabinet button only hides the cabinet", function()
+test("ui: the settings button only opens the panel", function()
     local ui, game = newMachine({}, NOTHING)
-    local toggled = 0
-    ui.onToggleCabinet = function() toggled = toggled + 1 end
     ui:press("jako"); run(ui, 1)
-    local slots = ui.dealer.hurried
-    ui:press("cabinet")
-    eq(toggled, 1); eq(ui.dealer.hurried, slots, "does not speed up the cards")
+    ui:press("settings")
+    eq(ui.settings.isOpen, true); eq(ui.dealer.hurried, false, "does not speed up the cards")
     run(ui, 5)
-    ui:press("cabinet")
-    eq(toggled, 2); eq(game.state, "hold", "the hand goes on")
+    ui:press("settings")
+    eq(ui.settings.isOpen, false); eq(game.state, "hold", "the hand goes on")
 end)
 
 test("ui: tapping a card holds it, tapping a button presses it", function()
@@ -289,4 +289,95 @@ test("ui: with 40 cents left the machine asks for a smaller bet", function()
     eq(ui:strip().message, "PIENENNÄ PANOSTA")
     game.bet = 2
     eq(ui:strip().message, nil)
+end)
+
+---------------------------------------------------------------------------
+-- The settings panel
+
+test("ui: the settings panel takes the buttons, and the game does not", function()
+    local ui, game = newJokeri({}, NOTHING)
+    ui:press("jako"); run(ui, 0.2)
+    ui:press("settings"); eq(ui.settings.isOpen, true)
+    ui:press(1); eq(ui.settings.machine, "kulta")
+    ui:press("jako"); eq(ui.settings.isOpen, false); eq(ui.dealer.hurried, false, "only closes")
+    run(ui, 5); eq(game.state, "hold"); eq(game.held[1], false)
+end)
+
+test("ui: VALITSE 1-4 change the four settings, VALITSE 5 closes the panel", function()
+    local ui = newJokeri({}, NOTHING)
+    ui:press("settings")
+    for index, row in ipairs(Settings.ROWS) do
+        local before = ui.settings[row.key]
+        ui:press(index)
+        truthy(ui.settings[row.key] ~= before, row.key); eq(ui.settings.isOpen, true)
+    end
+    ui:press(5); eq(ui.settings.isOpen, false)
+end)
+
+test("ui: every other button closes the panel and does nothing else", function()
+    for _, id in ipairs({ "jako", "panos", "tuplaus", "pieni", "suuri", "voitonmaksu", "coinSmall", "coinBig" }) do
+        local ui, game = newJokeri({ voitot = 500 }, NOTHING)
+        ui:press("settings"); ui:press(id)
+        eq(ui.settings.isOpen, false, id); eq(game.state, "ready", id)
+        eq(game.pelit, 1000, id); eq(game.voitot, 500, id); eq(game.bet, 3, id)
+    end
+end)
+
+test("ui: tapping a row changes it, tapping beside the rows does nothing", function()
+    local ui = newJokeri({}, NOTHING)
+    ui:press("settings")
+    local row, picture = Picture.settingsRow(2), ui.L.picture
+    ui:clicked(picture.x + row.x + 5, picture.y + row.y + 5)
+    eq(ui.settings.cabinet, false); eq(ui.settings.isOpen, true)
+    ui:clicked(picture.x + 5, picture.y + 5)
+    eq(ui.settings.cabinet, false); eq(ui.settings.isOpen, true)
+end)
+
+test("ui: with the panel open, tapping where a card lies does not hold it", function()
+    local ui, game = newJokeri({}, NOTHING)
+    ui:press("jako"); run(ui, 5)
+    ui:press("settings")
+    ui:clicked(ui.L.picture.x + 30, ui.L.picture.y + Picture.CARD_Y + 5)
+    eq(game.held[1], false)
+end)
+
+test("ui: a win goes on counting behind the panel and is not paid out", function()
+    local ui, game = newJokeri({ bet = 5 }, FULL_HOUSE)
+    dealAndKeep(ui)
+    ui:press("voitonmaksu"); run(ui, 0.2)
+    ui:press("settings"); run(ui, 3)
+    eq(ui:view().voitot, 800, "counted")
+    ui:press("voitonmaksu"); eq(game.voitot, 800, "only closes")
+end)
+
+test("ui: the panel in the middle of a double-up leaves the win at stake", function()
+    local ui, game = newJokeri({ bet = 5 }, TWO_PAIR, "2c")
+    dealAndKeep(ui)
+    ui:press("tuplaus"); run(ui, 4)
+    ui:press("settings"); run(ui, 1); ui:press("pieni")
+    eq(game.state, "double", "PIENI only closed the panel"); eq(game.win, 200)
+    ui:press("pieni"); run(ui, 1); eq(game.win, 400)
+end)
+
+test("ui: example hands stop for the panel and do not start behind it", function()
+    local ui = newJokeri({}, NOTHING)
+    run(ui, 60); truthy(ui.attract)
+    ui:press("settings"); eq(ui.attract, nil)
+    run(ui, 60); eq(ui.attract, nil)
+end)
+
+test("ui: only VALITSE 1-4 are lit while the panel is open", function()
+    local ui = newJokeri({ voitot = 500 }, NOTHING)
+    ui:press("settings")
+    for id in pairs(ui.L.buttons) do
+        eq(ui:lit(id), type(id) == "number" and id <= 4, tostring(id))
+    end
+end)
+
+test("ui: the panel shows on both machines, because they share the settings", function()
+    local settings = Settings.new()
+    local jokeri, kulta = newJokeri({ settings = settings }, NOTHING), newMachine({ settings = settings }, NOTHING)
+    eq(jokeri:view().settings, nil)
+    jokeri:press("settings")
+    eq(jokeri:view().settings, settings); eq(kulta:view().settings, settings)
 end)
