@@ -2,31 +2,23 @@
 
 local Save = {}
 
--- Version 1 of the game kept one number, in pennies, in this file.
-Save.OLD_FILE = "credits.txt"
-Save.FILE = "money.txt"
-Save.SETTINGS_FILE = "settings.txt"
+local EXTRA_JOKER = " joker"
 
-function Save.encode(pelit, voitot)
-    return string.format("%d %d", pelit, voitot)
+-- extraJoker: the next round has an extra joker in its deck.
+function Save.encode(pelit, voitot, extraJoker)
+    return string.format("%d %d", pelit, voitot) .. (extraJoker and EXTRA_JOKER or "")
 end
 
--- Returns pelit and voitot, or nothing when there is no usable save.
--- Either argument may be nil or damaged.
+-- Returns pelit, voitot and extraJoker, or nothing when there is no usable
+-- save. Either argument may be nil or damaged. oldText is from version 1 of
+-- the game, which kept one number, in pennies.
 function Save.decode(text, oldText)
-    local pelit, voitot = (text or ""):match("^(%d+) (%d+)%s*$")
-    if pelit then return tonumber(pelit), tonumber(voitot) end
+    local pelit, voitot, rest = (text or ""):match("^(%d+) (%d+)(.-)%s*$")
+    if pelit and (rest == "" or rest == EXTRA_JOKER) then
+        return tonumber(pelit), tonumber(voitot), rest == EXTRA_JOKER
+    end
     local pennies = (oldText or ""):match("^(%d+)%s*$")
-    if pennies then return math.ceil(tonumber(pennies) / 100), 0 end
-end
-
-function Save.encodeSettings(settings)
-    return "cabinet " .. (settings.cabinet and "on" or "off")
-end
-
--- The cabinet is shown unless the player has hidden it.
-function Save.decodeSettings(text)
-    return { cabinet = not (text or ""):match("^cabinet off%s*$") }
+    if pennies then return math.ceil(tonumber(pennies) / 100), 0, false end
 end
 
 return Save

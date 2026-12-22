@@ -50,6 +50,7 @@ Machines.kulta = {
     countStep = 1,                -- how a win counts up on the screen
     payoutCoin = 5,
     saveFile = "money.txt",
+    oldSaveFile = "credits.txt",  -- from version 1 of the game
 }
 
 local JOKERI_STAKES = { 20, 40, 60, 80, 100 }

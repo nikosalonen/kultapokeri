@@ -91,9 +91,9 @@ function Sound:play(name)
     self.playing[channel]:play()
 end
 
-function Sound:toggleMute()
-    self.muted = not self.muted
-    if self.muted then
+function Sound:setMuted(muted)
+    self.muted = muted
+    if muted then
         for _, source in pairs(self.playing) do source:stop() end
     end
 end

@@ -1,16 +1,15 @@
 -- Wires the game to LÖVE: scaling the virtual screen to the window, the CRT
--- look (scanlines and vignette), window keys, and saving the money between runs.
+-- look (scanlines and vignette), window keys, and saving between runs.
 
-local Game = require("src.game")
-local Machines = require("src.machines")
+local Bank = require("src.bank")
+local Settings = require("src.settings")
 local UI = require("src.ui")
 local Layout = require("src.layout")
 local Sound = require("src.sound")
 local Sprites = require("src.sprites")
-local Save = require("src.save")
 local font = require("src.font")
 
-local App = { scanlines = true }
+local App = {}
 
 local function readFile(name)
     return love.filesystem.getInfo(name) and love.filesystem.read(name) or nil
@@ -37,15 +36,13 @@ function App.load()
     love.graphics.setDefaultFilter("nearest", "nearest")
     local normalFont, wideFont = font.build(), font.build({ wide = true })
     App.sound = Sound.new()
-    local pelit, voitot = Save.decode(readFile(Save.FILE), readFile(Save.OLD_FILE))
-    App.game = Game.new({
-        machine = Machines.kulta, randomInt = love.math.random, pelit = pelit, voitot = voitot,
-    })
-    App.lastSaved = App.moneyText()
-    App.settings = Save.decodeSettings(readFile(Save.SETTINGS_FILE))
-    App.ui = UI.new(App.game, Sprites.build(normalFont, wideFont), App.sound, normalFont, wideFont,
+    App.bank = Bank.new({ read = readFile, write = love.filesystem.write }, love.math.random)
+    App.settings = Settings.new(readFile(Settings.FILE))
+    App.settings.onChange = App.settingChanged
+    App.sound:setMuted(not App.settings.sound)
+    App.ui = UI.new(App.bank:game("kulta"), Sprites.build(normalFont, wideFont), App.sound, normalFont, wideFont,
         App.fitLayout())
-    App.ui.onToggleCabinet = App.toggleCabinet
+    App.ui.onToggleCabinet = function() App.settings:toggle("cabinet") end
     App.vignette = makeVignette()
     App.layout()
 end
@@ -55,10 +52,13 @@ function App.fitLayout()
     return Layout.fit(width, height, not App.settings.cabinet)
 end
 
-function App.toggleCabinet()
-    App.settings.cabinet = not App.settings.cabinet
-    love.filesystem.write(Save.SETTINGS_FILE, Save.encodeSettings(App.settings))
-    App.layout()
+function App.settingChanged(key)
+    love.filesystem.write(Settings.FILE, App.settings:encode())
+    if key == "cabinet" then
+        App.layout()
+    elseif key == "sound" then
+        App.sound:setMuted(not App.settings.sound)
+    end
 end
 
 -- Picks the landscape or portrait machine for the window, then scales it.
@@ -84,25 +84,16 @@ function App.layout()
     App.offsetY = math.floor((height - L.h * scale) / 2)
 end
 
--- A pending win counts as yours, so it is not lost if the game closes.
-function App.moneyText()
-    return Save.encode(App.game.pelit, App.game.voitot + App.game.win)
-end
-
 -- Saves whenever the money changes. A browser tab can close without calling
 -- love.quit, so saving only on quit would lose the money on the web build.
-local function saveIfChanged()
-    local text = App.moneyText()
-    if text ~= App.lastSaved then
-        love.filesystem.write(Save.FILE, text)
-        App.lastSaved = text
-    end
+local function saveMoney()
+    App.bank:saveIfChanged("kulta")
 end
 
 function App.update(dt)
     App.ui:update(dt)
     App.sound:update()
-    saveIfChanged()
+    saveMoney()
 end
 
 function App.draw()
@@ -119,7 +110,7 @@ function App.draw()
     -- The CRT look covers the picture only, not the cabinet.
     local glass = L.glass
     local x, y, width = ox + glass.x * scale, oy + glass.y * scale, glass.w * scale
-    if App.scanlines and scale >= 2 then
+    if App.settings.scanlines and scale >= 2 then
         love.graphics.setColor(0, 0, 0, 0.22)
         local lineHeight = math.max(1, math.floor(scale / 2))
         for row = 1, glass.h do
@@ -139,9 +130,9 @@ function App.keypressed(key)
         love.window.setFullscreen(not love.window.getFullscreen(), "desktop")
         App.layout()
     elseif key == "m" then
-        App.sound:toggleMute()
+        App.settings:toggle("sound")
     elseif key == "s" then
-        App.scanlines = not App.scanlines
+        App.settings:toggle("scanlines")
     else
         App.ui:keypressed(key)
     end
@@ -168,7 +159,7 @@ function App.resize()
 end
 
 function App.quit()
-    saveIfChanged()
+    saveMoney()
 end
 
 return App
