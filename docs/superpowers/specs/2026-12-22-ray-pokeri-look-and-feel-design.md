@@ -45,7 +45,8 @@ Bets 1 and 3 are read from the sources, and bet 5 from the table on the glass. T
 
 ## Not goals
 
-- No RAY name or logo, and no copy of the original double-up melody (it is someone else's composition).
+- No RAY name or logo, and no copy of the original double-up melody (Kimmo Koskinen composed it in 1986, so it is
+  protected). Ours is a new tune to the brief he was given: saloon piano, as in Western films.
 - No rigged deals. The real machine weighted its hands; this one shuffles fairly.
 
 ## Approaches considered

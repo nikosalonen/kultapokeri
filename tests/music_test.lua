@@ -60,6 +60,52 @@ test("a tune prepared in small parts is the same as one made at once", function(
     for i = 1, #whole, 97 do eq(parts[i], whole[i]) end
 end)
 
+-- The double-up tune is saloon piano: the left hand jumps between a bass note
+-- on beats 1 and 3 and a chord note on beats 2 and 4 of every bar.
+local SALOON = {
+    { "C", "E", "G" }, { "C", "E", "G" }, { "F", "A", "C" }, { "C", "E", "G" },
+    { "A", "C#", "E", "G" }, { "D", "F#", "A", "C" }, { "G", "B", "D", "F" }, { "C", "E", "G" },
+}
+
+local function belongs(freq, chord)
+    for _, name in ipairs(chord) do
+        local octaves = math.log(freq / Music.noteFreq(name .. "4")) / math.log(2)
+        if math.abs(octaves - math.floor(octaves + 0.5)) < 0.01 then return true end
+    end
+    return false
+end
+
+test("the double-up tune has the left hand of a saloon piano", function()
+    local _, chords, bass = unpack(Music.TUPLAUS.voices)
+    local starts = { bass = {}, chords = {} }
+    for name, voice in pairs({ bass = bass, chords = chords }) do
+        for _, note in ipairs((Music.parse(voice.pattern))) do starts[name][note.start] = note end
+    end
+    for bar = 0, #SALOON - 1 do
+        for _, step in ipairs({ 0, 4 }) do
+            local note = starts.bass[bar * 8 + step]
+            truthy(note and belongs(note.freq, SALOON[bar + 1]), "bass, bar " .. bar + 1 .. ", step " .. step)
+        end
+        for _, step in ipairs({ 2, 6 }) do
+            local note = starts.chords[bar * 8 + step]
+            truthy(note and belongs(note.freq, SALOON[bar + 1]), "chord, bar " .. bar + 1 .. ", step " .. step)
+        end
+    end
+end)
+
+test("the double-up tune's melody fits the chords, is syncopated and comes home to C", function()
+    local melody = Music.parse(Music.TUPLAUS.voices[1].pattern)
+    local fitting, offBeat, last = 0, 0, nil
+    for _, note in ipairs(melody) do
+        if belongs(note.freq, SALOON[math.floor(note.start / 8) + 1]) then fitting = fitting + 1 end
+        if note.start % 2 == 1 and note.steps > 1 then offBeat = offBeat + 1 end
+        if note.start >= 56 and note.start % 4 == 0 and not last then last = note end
+    end
+    truthy(fitting / #melody > 0.75, "fitting notes " .. fitting .. " of " .. #melody)
+    truthy(offBeat >= 6, "long notes between the beats: " .. offBeat)
+    truthy(belongs(last.freq, { "C" }), "home note")
+end)
+
 test("both tunes speed up after a double", function()
     for _, speeds in ipairs({ Music.TUPLAUS_SPEEDS, Music.WAITING_SPEEDS }) do
         for i = 2, #speeds do truthy(speeds[i] < speeds[i - 1]) end
